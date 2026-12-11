@@ -1,0 +1,12 @@
+package studybooks;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class StudybooksApiApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(StudybooksApiApplication.class, args);
+    }
+}
