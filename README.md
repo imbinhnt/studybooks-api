@@ -23,6 +23,8 @@ mvn spring-boot:run
 Kiểm tra sức khỏe: http://localhost:8080/actuator/health
 Frontend tương ứng: [studybooks-web](https://github.com/imbinhnt/studybooks-web).
 
+JWT secret được cấu hình qua `JWT_SECRET` (tối thiểu 32 byte); profile `dev`/`test` có secret dự phòng chỉ dành cho local và kiểm thử. Khi triển khai, đặt `SPRING_PROFILES_ACTIVE=prod` và cung cấp `JWT_SECRET` riêng. Danh sách CORS cấu hình qua `CORS_ALLOWED_ORIGINS`, phân tách bằng dấu phẩy; mặc định chỉ cho phép `http://localhost:3000`.
+
 ## Quy ước commit
 
 Commit theo Conventional Commits:

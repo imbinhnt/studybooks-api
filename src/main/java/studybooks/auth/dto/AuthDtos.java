@@ -10,8 +10,8 @@ public final class AuthDtos {
 
     public record RegisterRequest(
             @Email(message = "Email không hợp lệ") @NotBlank(message = "Email không được trống") String email,
-            @Size(min = 8, message = "Mật khẩu tối thiểu 8 ký tự") String password,
-            @Size(min = 2, max = 120, message = "Tên hiển thị từ 2 đến 120 ký tự") String displayName) {}
+            @NotBlank @Size(min = 8, message = "Mật khẩu tối thiểu 8 ký tự") String password,
+            @NotBlank @Size(min = 2, max = 120, message = "Tên hiển thị từ 2 đến 120 ký tự") String displayName) {}
 
     public record LoginRequest(@NotBlank String email, @NotBlank String password) {}
 

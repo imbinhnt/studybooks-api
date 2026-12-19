@@ -21,8 +21,15 @@ public class JwtService {
     private final SecretKey key;
     private final SecureRandom random = new SecureRandom();
 
-    public JwtService(@Value("${app.jwt.secret:studybooks-dev-secret-change-in-production-0123456789}") String secret) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    public JwtService(@Value("${app.jwt.secret:}") String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("JWT signing secret is required; configure JWT_SECRET");
+        }
+        byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (secretBytes.length < 32) {
+            throw new IllegalStateException("JWT signing secret must be at least 32 bytes");
+        }
+        this.key = Keys.hmacShaKeyFor(secretBytes);
     }
 
     public String createAccessToken(User user) {

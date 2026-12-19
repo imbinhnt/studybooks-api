@@ -5,16 +5,26 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import studybooks.TestcontainersConfig;
+import org.junit.jupiter.params.provider.EmptySource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -78,6 +88,42 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @ParameterizedTest
+    @NullSource
+    @EmptySource
+    @ValueSource(strings = "   ")
+    void registrationRejectsNullOrBlankPassword(String password) throws Exception {
+        ObjectNode body = objectMapper.createObjectNode()
+                .put("email", "blank-password@student.hcmue.edu.vn")
+                .put("displayName", "Sinh Viên");
+        if (password == null) body.putNull("password");
+        else body.put("password", password);
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @EmptySource
+    @ValueSource(strings = "   ")
+    void registrationRejectsNullOrBlankDisplayName(String displayName) throws Exception {
+        ObjectNode body = objectMapper.createObjectNode()
+                .put("email", "blank-name@student.hcmue.edu.vn")
+                .put("password", "matkhau123");
+        if (displayName == null) body.putNull("displayName");
+        else body.put("displayName", displayName);
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+    }
+
     @Test
     void refreshRotatesAndReuseIsRejected() throws Exception {
         String response = register("sv05@student.hcmue.edu.vn");
@@ -93,7 +139,14 @@ class AuthControllerTest {
 
     @Test
     void meRequiresAuthentication() throws Exception {
-        mockMvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
+        MvcResult unauthenticated = mockMvc.perform(get("/api/v1/me"))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+        assertTrue(unauthenticated.getResponse().getContentType().contains("charset=UTF-8"));
+        JsonNode error = objectMapper.readTree(
+                new String(unauthenticated.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8));
+        assertEquals("Vui lòng đăng nhập", error.path("error").path("message").asText());
+
         String response = register("sv06@student.hcmue.edu.vn");
         String accessToken = objectMapper.readTree(response).path("data").path("accessToken").asText();
         mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + accessToken))
