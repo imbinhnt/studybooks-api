@@ -1,0 +1,68 @@
+package studybooks.search;
+
+import java.util.List;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import studybooks.search.dto.SearchItem;
+
+@Repository
+public class SearchRepository {
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public SearchRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<SearchItem> search(String query, String course, String grade, String orderBy, int limit, int offset) {
+        String sql = """
+                SELECT * FROM (
+                    SELECT l.id AS listing_id, b.id AS book_id,
+                           COALESCE(l.title, b.title) AS title,
+                           COALESCE(l.author, b.author) AS author,
+                           b.edition_year,
+                           c.code AS course_code, c.name AS course_name,
+                           l.price_vnd, l.condition_grade, l.type, l.originality,
+                           CASE
+                               WHEN :q <> '' AND lower(c.code) = lower(:q) THEN 'COURSE_CODE'
+                               WHEN :q <> '' AND c.name_unaccented LIKE '%' || lower(unaccent(:q)) || '%' THEN 'COURSE_NAME'
+                               WHEN :q <> '' AND COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%' THEN 'TITLE'
+                               WHEN :q <> '' AND COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%' THEN 'AUTHOR'
+                               ELSE 'COURSE'
+                           END AS match_reason,
+                           u.display_name AS seller_name, u.email_verified, l.created_at,
+                           ROW_NUMBER() OVER (PARTITION BY l.id
+                               ORDER BY (lower(c.code) = lower(:q)) DESC, c.code) AS rn
+                    FROM listings l
+                    LEFT JOIN books b ON b.id = l.book_id
+                    JOIN listing_courses lc ON lc.listing_id = l.id
+                    JOIN courses c ON c.id = lc.course_id
+                    JOIN users u ON u.id = l.seller_id
+                    WHERE l.status = 'AVAILABLE'
+                      AND (:q = '' OR COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
+                           OR COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
+                           OR c.name_unaccented LIKE '%' || lower(unaccent(:q)) || '%'
+                           OR lower(c.code) = lower(:q))
+                      AND (:course = '' OR c.code = :course)
+                      AND (:grade = '' OR l.condition_grade = :grade)
+                ) ranked
+                WHERE rn = 1
+                ORDER BY
+                """ + " " + orderBy + " " + """
+                LIMIT :size OFFSET :offset
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("q", query)
+                .addValue("course", course)
+                .addValue("grade", grade)
+                .addValue("size", limit)
+                .addValue("offset", offset);
+        return jdbc.query(sql, params, (rs, row) -> new SearchItem(
+                rs.getLong("listing_id"), (Long) rs.getObject("book_id"), rs.getString("title"), rs.getString("author"),
+                (Integer) rs.getObject("edition_year"), rs.getString("course_code"), rs.getString("course_name"),
+                rs.getLong("price_vnd"), rs.getString("condition_grade"), rs.getString("type"),
+                rs.getString("originality"), rs.getString("match_reason"), rs.getString("seller_name"),
+                rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString()));
+    }
+}

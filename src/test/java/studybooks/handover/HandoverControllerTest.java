@@ -1,0 +1,105 @@
+package studybooks.handover;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import studybooks.TestcontainersConfig;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfig.class)
+class HandoverControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private String register(String email) throws Exception {
+        String body = """
+                {"email":"%s","password":"matkhau123","displayName":"Người Dùng"}
+                """.formatted(email);
+        String response = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).path("data").path("accessToken").asText();
+    }
+
+    private long confirmedOrder(String seller, String buyer) throws Exception {
+        String books = mockMvc.perform(get("/api/v1/courses/COMP1015/books"))
+                .andReturn().getResponse().getContentAsString();
+        long bookId = objectMapper.readTree(books).path("data").get(0).path("id").asLong();
+        String listingBody = """
+                {"bookId":%d,"priceVnd":150000,"conditionGrade":"GOOD","note":"","conditionItems":[
+                 {"itemCode":"cover","valueCode":"good"},{"itemCode":"spine","valueCode":"good"},
+                 {"itemCode":"pages","valueCode":"clean"},{"itemCode":"handwriting","valueCode":"none"}]}
+                """.formatted(bookId);
+        String listing = mockMvc.perform(post("/api/v1/listings").header("Authorization", "Bearer " + seller)
+                        .contentType(MediaType.APPLICATION_JSON).content(listingBody))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long listingId = objectMapper.readTree(listing).path("data").path("id").asLong();
+        String order = mockMvc.perform(post("/api/v1/orders").header("Authorization", "Bearer " + buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"listingId\":" + listingId + ",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long orderId = objectMapper.readTree(order).path("data").path("id").asLong();
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm").header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/payment").header("Authorization", "Bearer " + buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"method\":\"CASH\"}"))
+                .andExpect(status().isOk());
+        return orderId;
+    }
+
+    private void confirmHandover(String token, long orderId) throws Exception {
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void bothOneTapConfirmationsCompleteOrderAndSellListing() throws Exception {
+        String seller = register("hand-seller@student.hcmue.edu.vn");
+        String buyer = register("hand-buyer@student.hcmue.edu.vn");
+        long orderId = confirmedOrder(seller, buyer);
+        // Mot ben xac nhan chua du: don van o AWAITING_HANDOVER (FR-HAND-06).
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sellerConfirmed").value(true))
+                .andExpect(jsonPath("$.data.requesterConfirmed").value(false))
+                .andExpect(jsonPath("$.data.orderStatus").value("AWAITING_HANDOVER"));
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderStatus").value("COMPLETED"));
+        mockMvc.perform(get("/api/v1/search").param("course", "COMP1015"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+        // Xac nhan lai sau khi hoan tat bi tu choi.
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void outsiderCannotConfirmHandover() throws Exception {
+        String seller = register("hand-seller-3@student.hcmue.edu.vn");
+        String buyer = register("hand-buyer-3@student.hcmue.edu.vn");
+        String outsider = register("hand-outsider@student.hcmue.edu.vn");
+        long orderId = confirmedOrder(seller, buyer);
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + outsider))
+                .andExpect(status().isForbidden());
+    }
+}

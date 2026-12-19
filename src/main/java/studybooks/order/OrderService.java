@@ -1,0 +1,305 @@
+package studybooks.order;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import studybooks.audit.AuditService;
+import studybooks.auth.User;
+import studybooks.common.ApiException;
+import studybooks.handover.entity.Payment;
+import studybooks.handover.repository.PaymentRepository;
+import studybooks.listing.Listing;
+import studybooks.listing.ListingRepository;
+import studybooks.order.entity.Order;
+import studybooks.order.repository.OrderRepository;
+
+/**
+ * Luong yeu cau giao dich theo SRS 1.0 muc 4.6-4.8.
+ * Moi chuyen trang thai qua OrderTransitions va ghi audit_log (NFR-LOG-01).
+ */
+@Service
+public class OrderService {
+
+    public static final int ACCEPT_TIMEOUT_HOURS = 48;
+    public static final int PAY_REPORT_TIMEOUT_HOURS = 48;
+    public static final int PAY_CONFIRM_TIMEOUT_HOURS = 48;
+    public static final int HANDOVER_TIMEOUT_HOURS = 72;
+
+    private static final List<OrderStatus> OPEN_STATUSES = List.of(
+            OrderStatus.REQUESTED, OrderStatus.SUSPENDED, OrderStatus.ACCEPTED,
+            OrderStatus.AWAITING_PAYMENT, OrderStatus.BUYER_REPORTED_PAID,
+            OrderStatus.SELLER_CONFIRMED_RECEIVED, OrderStatus.AWAITING_HANDOVER, OrderStatus.DISPUTED);
+
+    private final OrderRepository orders;
+    private final ListingRepository listings;
+    private final PaymentRepository payments;
+    private final AuditService audit;
+
+    public OrderService(OrderRepository orders, ListingRepository listings,
+                        PaymentRepository payments, AuditService audit) {
+        this.orders = orders;
+        this.listings = listings;
+        this.payments = payments;
+        this.audit = audit;
+    }
+
+    @Transactional
+    public Order create(User buyer, Long listingId, PaymentMethod paymentMethod,
+                        Long offeredListingId, long topUpVnd, String idempotencyKey) {
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            var replay = orders.findByBuyerAndIdempotencyKey(buyer, idempotencyKey);
+            if (replay.isPresent()) return replay.get();
+        }
+        Listing listing = listings.findById(listingId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LISTING_NOT_FOUND", "Không tìm thấy tin"));
+        if (listing.getSeller().getId().equals(buyer.getId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "SELF_PURCHASE_NOT_ALLOWED", "Bạn không thể gửi yêu cầu cho tin của chính mình");
+        }
+        if (!"AVAILABLE".equals(listing.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "LISTING_NOT_AVAILABLE", "Tin không còn trống");
+        }
+        if (orders.existsByBuyerAndListingAndStatusIn(buyer, listing, OPEN_STATUSES)) {
+            throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_REQUEST", "Bạn đã có một yêu cầu đang mở cho tin này");
+        }
+        long amount = validateAndAmount(listing, buyer, paymentMethod, offeredListingId, topUpVnd);
+        Order order = new Order(listing, buyer, amount,
+                Instant.now().plus(ACCEPT_TIMEOUT_HOURS, ChronoUnit.HOURS), idempotencyKey);
+        order.setPaymentMethod(paymentMethod);
+        order.setTopUpVnd(Math.max(0, topUpVnd));
+        if (offeredListingId != null) {
+            order.setOfferedListing(listings.findById(offeredListingId).orElseThrow(
+                    () -> new ApiException(HttpStatus.NOT_FOUND, "OFFERED_LISTING_NOT_FOUND", "Không tìm thấy tin đem đổi")));
+        }
+        Order saved = orders.save(order);
+        audit.record("ORDER", saved.getId(), null, OrderStatus.REQUESTED.name(), buyer.getId(), "Gui yeu cau");
+        return saved;
+    }
+
+    private long validateAndAmount(Listing listing, User buyer, PaymentMethod method, Long offeredListingId, long topUpVnd) {
+        switch (listing.getType()) {
+            case "GIFT" -> {
+                if (method != null) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "GIFT_HAS_NO_PAYMENT", "Tin tặng không có thanh toán");
+                }
+                return 0;
+            }
+            case "EXCHANGE" -> {
+                if (offeredListingId == null) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "OFFERED_LISTING_REQUIRED", "Yêu cầu đổi phải chọn một tin của bạn");
+                }
+                Listing offered = listings.findById(offeredListingId).orElseThrow(
+                        () -> new ApiException(HttpStatus.NOT_FOUND, "OFFERED_LISTING_NOT_FOUND", "Không tìm thấy tin đem đổi"));
+                if (!offered.getSeller().getId().equals(buyer.getId())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "OFFERED_LISTING_NOT_OWNED", "Tin đem đổi phải là tin của chính bạn");
+                }
+                if (!"AVAILABLE".equals(offered.getStatus()) || "GIFT".equals(offered.getType())) {
+                    throw new ApiException(HttpStatus.CONFLICT, "OFFERED_LISTING_NOT_AVAILABLE", "Tin đem đổi phải đang trống và không phải tin tặng");
+                }
+                if (topUpVnd < 0) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TOP_UP", "Khoản bù không được âm");
+                }
+                if (topUpVnd > 0) requireMethodAllowed(listing, method);
+                return Math.max(0, topUpVnd);
+            }
+            default -> {
+                requireMethodAllowed(listing, method);
+                return listing.getPriceVnd();
+            }
+        }
+    }
+
+    private void requireMethodAllowed(Listing listing, PaymentMethod method) {
+        if (method == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAYMENT_METHOD_REQUIRED", "Hãy chọn phương thức thanh toán");
+        }
+        boolean allowed = method == PaymentMethod.CASH ? listing.isAcceptCash() : listing.isAcceptTransfer();
+        if (!allowed) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAYMENT_METHOD_NOT_ACCEPTED", "Người bán không chấp nhận phương thức này");
+        }
+    }
+
+    @Transactional
+    public Order accept(User seller, Long orderId, String handoverPoint) {
+        Order order = requireOrder(orderId);
+        requireSeller(order, seller);
+        transition(order, OrderStatus.ACCEPTED, seller, "Nguoi ban chap nhan");
+        if (listings.claimForOrder(order.getListing().getId()) == 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "LISTING_NOT_AVAILABLE", "Tin không còn trống");
+        }
+        if (order.getOfferedListing() != null) {
+            if (listings.claimForOrder(order.getOfferedListing().getId()) == 0) {
+                throw new ApiException(HttpStatus.CONFLICT, "OFFERED_LISTING_NOT_AVAILABLE", "Tin đem đổi không còn trống");
+            }
+            orders.suspendRequestsOnListing(order.getOfferedListing().getId(), order.getId());
+        }
+        orders.rejectOtherRequests(order.getListing().getId(), order.getId());
+        if ("SELL".equals(order.getListing().getType())) {
+            order.setPriceVnd(order.getListing().getPriceVnd());
+        }
+        order.setHandoverPoint(handoverPoint);
+        boolean transfer = order.getPaymentMethod() != null
+                && order.getPaymentMethod().requiresTwoPartyConfirmation() && order.getPriceVnd() > 0;
+        if (transfer) {
+            transition(order, OrderStatus.AWAITING_PAYMENT, seller, "Cho thanh toan chuyen khoan");
+            order.setExpiresAt(Instant.now().plus(PAY_REPORT_TIMEOUT_HOURS, ChronoUnit.HOURS));
+            payments.save(new Payment(order, order.getPaymentMethod().name(), order.getPriceVnd()));
+        } else {
+            transition(order, OrderStatus.AWAITING_HANDOVER, seller, "Cho giao nhan");
+            order.setExpiresAt(Instant.now().plus(HANDOVER_TIMEOUT_HOURS, ChronoUnit.HOURS));
+        }
+        return order;
+    }
+
+    @Transactional
+    public Order reject(User seller, Long orderId) {
+        Order order = requireOrder(orderId);
+        requireSeller(order, seller);
+        transition(order, OrderStatus.REJECTED, seller, "Nguoi ban tu choi");
+        return order;
+    }
+
+    @Transactional
+    public Order withdraw(User buyer, Long orderId) {
+        Order order = requireOrder(orderId);
+        requireBuyer(order, buyer);
+        transition(order, OrderStatus.CANCELLED, buyer, "Nguoi yeu cau rut yeu cau");
+        return order;
+    }
+
+    @Transactional
+    public Order cancel(User user, Long orderId, String reason) {
+        Order order = requireOrder(orderId);
+        requireParticipant(order, user);
+        boolean held = order.getStatus().holdsListing();
+        transition(order, OrderStatus.CANCELLED, user, reason);
+        order.setCancelReason(reason);
+        if (held) releaseListings(order);
+        return order;
+    }
+
+    @Transactional
+    public Order reportPaid(User buyer, Long orderId) {
+        Order order = requireOrder(orderId);
+        requireBuyer(order, buyer);
+        transition(order, OrderStatus.BUYER_REPORTED_PAID, buyer, "Nguoi mua bao da tra");
+        payments.findByOrder(order).ifPresent(Payment::reportPaidByBuyer);
+        order.setExpiresAt(Instant.now().plus(PAY_CONFIRM_TIMEOUT_HOURS, ChronoUnit.HOURS));
+        return order;
+    }
+
+    @Transactional
+    public Order confirmReceived(User seller, Long orderId) {
+        Order order = requireOrder(orderId);
+        requireSeller(order, seller);
+        transition(order, OrderStatus.SELLER_CONFIRMED_RECEIVED, seller, "Nguoi ban xac nhan da nhan tien");
+        payments.findByOrder(order).ifPresent(Payment::confirmBySeller);
+        transition(order, OrderStatus.AWAITING_HANDOVER, seller, "Cho giao nhan");
+        order.setExpiresAt(Instant.now().plus(HANDOVER_TIMEOUT_HOURS, ChronoUnit.HOURS));
+        return order;
+    }
+
+    @Transactional
+    public Order reportProblem(User user, Long orderId, String reason) {
+        Order order = requireOrder(orderId);
+        requireParticipant(order, user);
+        transition(order, OrderStatus.DISPUTED, user, reason);
+        return order;
+    }
+
+    /** Hoan tat tu luong ban giao: AWAITING_HANDOVER -> COMPLETED, nguyen tu dung mot lan. */
+    @Transactional
+    public Order completeFromHandover(Long orderId, User actor) {
+        Order order = requireOrder(orderId);
+        OrderTransitions.requireTransition(order.getStatus(), OrderStatus.COMPLETED, context(order));
+        if (orders.completeOrder(orderId) == 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_ALREADY_COMPLETED", "Đơn đã hoàn tất trước đó");
+        }
+        listings.markCompleted(order.getListing().getId());
+        if (order.getOfferedListing() != null) {
+            listings.markCompleted(order.getOfferedListing().getId());
+        }
+        audit.record("ORDER", orderId, OrderStatus.AWAITING_HANDOVER.name(), OrderStatus.COMPLETED.name(),
+                actor != null ? actor.getId() : null, "Ban giao hoan tat");
+        order.setStatus(OrderStatus.COMPLETED);
+        return order;
+    }
+
+    @Transactional
+    public int expireDue(Instant now) {
+        int changed = 0;
+        List<Order> due = orders.findByStatusInAndExpiresAtBefore(List.of(
+                OrderStatus.REQUESTED, OrderStatus.SUSPENDED, OrderStatus.ACCEPTED,
+                OrderStatus.AWAITING_PAYMENT, OrderStatus.AWAITING_HANDOVER), now);
+        for (Order order : due) {
+            boolean held = order.getStatus().holdsListing();
+            transition(order, OrderStatus.EXPIRED, null, "Het han buoc cho");
+            if (held) releaseListings(order);
+            changed++;
+        }
+        List<Order> paidDue = orders.findByStatusInAndExpiresAtBefore(
+                List.of(OrderStatus.BUYER_REPORTED_PAID), now);
+        for (Order order : paidDue) {
+            transition(order, OrderStatus.DISPUTED, null, "Nguoi ban khong xac nhan nhan tien trong thoi han");
+            changed++;
+        }
+        return changed;
+    }
+
+    public List<Order> myPurchases(User buyer) {
+        return orders.findByBuyerOrderByCreatedAtDesc(buyer);
+    }
+
+    public List<Order> mySales(User seller) {
+        return orders.findBySellerOrderByCreatedAtDesc(seller);
+    }
+
+    private void releaseListings(Order order) {
+        listings.releaseFromOrder(order.getListing().getId());
+        if (order.getOfferedListing() != null) {
+            listings.releaseFromOrder(order.getOfferedListing().getId());
+            orders.unsuspendRequestsOnListing(order.getOfferedListing().getId(),
+                    Instant.now().plus(ACCEPT_TIMEOUT_HOURS, ChronoUnit.HOURS));
+        }
+    }
+
+    private OrderTransitions.Context context(Order order) {
+        return new OrderTransitions.Context(order.getPaymentMethod(), order.getPriceVnd());
+    }
+
+    private void transition(Order order, OrderStatus to, User actor, String reason) {
+        OrderStatus from = order.getStatus();
+        if (!OrderTransitions.canTransition(from, to, context(order))) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATE",
+                    "Đơn không ở trạng thái thực hiện được thao tác này");
+        }
+        order.setStatus(to);
+        audit.record("ORDER", order.getId(), from.name(), to.name(),
+                actor != null ? actor.getId() : null, reason);
+    }
+
+    private Order requireOrder(Long orderId) {
+        return orders.findById(orderId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Không tìm thấy đơn"));
+    }
+
+    private void requireSeller(Order order, User user) {
+        if (!order.getSeller().getId().equals(user.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORDER_SELLER", "Chỉ người bán mới thực hiện được");
+        }
+    }
+
+    private void requireBuyer(Order order, User user) {
+        if (!order.getBuyer().getId().equals(user.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORDER_BUYER", "Chỉ người mua mới thực hiện được");
+        }
+    }
+
+    private void requireParticipant(Order order, User user) {
+        if (!order.getBuyer().getId().equals(user.getId()) && !order.getSeller().getId().equals(user.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORDER_PARTICIPANT", "Bạn không thuộc đơn này");
+        }
+    }
+}

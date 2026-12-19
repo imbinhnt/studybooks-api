@@ -1,0 +1,97 @@
+package studybooks.search;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import studybooks.catalog.repository.CourseRepository;
+import studybooks.search.dto.SearchItem;
+
+class SearchServiceTest {
+
+    /** Repository giả ghi lại tham số nhận được, tránh phụ thuộc mock framework cho lớp cụ thể. */
+    static class FakeSearchRepository extends SearchRepository {
+        String query;
+        String course;
+        String orderBy;
+        int limit;
+        int offset;
+        List<SearchItem> result = List.of();
+
+        FakeSearchRepository() {
+            super(null);
+        }
+
+        @Override
+        public List<SearchItem> search(String query, String course, String grade, String orderBy, int limit, int offset) {
+            this.query = query;
+            this.course = course;
+            this.orderBy = orderBy;
+            this.limit = limit;
+            this.offset = offset;
+            return result;
+        }
+    }
+
+    private SearchService serviceWith(FakeSearchRepository repository) {
+        SearchDemandRepository demands = mock(SearchDemandRepository.class);
+        CourseRepository courses = mock(CourseRepository.class);
+        when(courses.findByCode(any())).thenReturn(Optional.empty());
+        return new SearchService(repository, demands, courses);
+    }
+
+    @Test
+    void normalizesParametersAndClampsPagination() {
+        FakeSearchRepository repository = new FakeSearchRepository();
+        SearchService service = serviceWith(repository);
+        SearchService.SearchResult result = service.search("  mang  ", " COMP1015 ", "", "newest", -3, 500);
+        assertEquals(0, result.page());
+        assertEquals(50, result.size());
+        assertEquals("mang", repository.query);
+        assertEquals("COMP1015", repository.course);
+        // FR-SRCH-08: khop mon chinh xac truoc, sau do theo do moi.
+        assertEquals("(match_reason = 'COURSE_CODE') DESC, created_at DESC", repository.orderBy);
+        assertEquals(50, repository.limit);
+        assertEquals(0, repository.offset);
+    }
+
+    @Test
+    void unknownSortFallsBackToCourseFirstNewest() {
+        FakeSearchRepository repository = new FakeSearchRepository();
+        repository.result = List.of(new SearchItem(1L, 2L, "Sách", "Tác giả", 2021, "COMP1015",
+                "Mạng máy tính", 100000, "GOOD", "SELL", "ORIGINAL", "TITLE", "Người bán", true, "2026-12-11T00:00:00Z"));
+        SearchService service = serviceWith(repository);
+        SearchService.SearchResult result = service.search("", "", "", "drop_table", 0, 20);
+        assertEquals(1, result.items().size());
+        assertEquals("(match_reason = 'COURSE_CODE') DESC, created_at DESC", repository.orderBy);
+    }
+
+    @Test
+    void priceSortMapsToWhitelistedOrderBy() {
+        FakeSearchRepository repository = new FakeSearchRepository();
+        SearchService service = serviceWith(repository);
+        service.search("", "", "", "price_asc", 2, 10);
+        assertEquals("price_vnd ASC", repository.orderBy);
+        assertEquals(10, repository.limit);
+        assertEquals(20, repository.offset);
+    }
+
+    @Test
+    void emptyResultRecordsUnmetDemand() {
+        FakeSearchRepository repository = new FakeSearchRepository();
+        SearchDemandRepository demands = mock(SearchDemandRepository.class);
+        CourseRepository courses = mock(CourseRepository.class);
+        when(courses.findByCode(any())).thenReturn(Optional.empty());
+        SearchService service = new SearchService(repository, demands, courses);
+        service.search("giao trinh khong co", "", "", "", 0, 20);
+        verify(demands).save(any(SearchDemand.class));
+        service.search("", "", "", "", 0, 20);
+        verify(demands).save(any(SearchDemand.class));
+    }
+}

@@ -1,0 +1,102 @@
+package studybooks.listing;
+
+import jakarta.validation.Valid;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import studybooks.auth.User;
+import studybooks.auth.UserRepository;
+import studybooks.catalog.entity.Book;
+import studybooks.catalog.entity.Course;
+import studybooks.catalog.repository.CourseBookRepository;
+import studybooks.catalog.repository.CourseRepository;
+import studybooks.common.ApiException;
+import studybooks.listing.dto.ListingDtos.BookView;
+import studybooks.listing.dto.ListingDtos.ConditionItem;
+import studybooks.listing.dto.ListingDtos.CreateListingRequest;
+import studybooks.listing.dto.ListingDtos.ListingView;
+
+@RestController
+@RequestMapping("/api/v1")
+public class ListingController {
+
+    private final ListingService listingService;
+    private final UserRepository users;
+    private final CourseRepository courses;
+    private final CourseBookRepository courseBooks;
+
+    public ListingController(ListingService listingService, UserRepository users,
+                             CourseRepository courses, CourseBookRepository courseBooks) {
+        this.listingService = listingService;
+        this.users = users;
+        this.courses = courses;
+        this.courseBooks = courseBooks;
+    }
+
+
+
+    @PostMapping("/listings")
+    public ResponseEntity<Map<String, Object>> create(Authentication authentication,
+                                                      @Valid @RequestBody CreateListingRequest req) {
+        User seller = currentUser(authentication);
+        List<ConditionItem> items = req.conditionItems().stream()
+                .map(i -> new ConditionItem(i.itemCode(), i.valueCode())).toList();
+        Listing listing = listingService.create(seller, req, items);
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", view(listing, items)));
+    }
+
+    @GetMapping("/me/listings")
+    public Map<String, Object> myListings(Authentication authentication) {
+        List<Listing> mine = listingService.myListings(currentUser(authentication));
+        return Map.of("data", views(mine));
+    }
+
+    @GetMapping("/courses/{code}/listings")
+    public Map<String, Object> courseListings(@PathVariable String code) {
+        return Map.of("data", views(listingService.listingsForCourse(code)));
+    }
+
+    @GetMapping("/courses/{code}/books")
+    public Map<String, Object> courseBooks(@PathVariable String code) {
+        Course course = courses.findByCode(code)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy môn học"));
+        List<BookView> books = courseBooks.findByCourse(course).stream().map(cb -> bookView(cb.getBook())).toList();
+        return Map.of("data", books);
+    }
+
+    private User currentUser(Authentication authentication) {
+        Long userId = (Long) authentication.getPrincipal();
+        return users.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "USER_NOT_FOUND", "Người dùng không tồn tại"));
+    }
+
+    private List<ListingView> views(List<Listing> listingList) {
+        Map<Long, List<ConditionItem>> items = listingService.itemsByListing(listingList);
+        return listingList.stream().map(l -> view(l, items.getOrDefault(l.getId(), List.of()))).toList();
+    }
+
+    private ListingView view(Listing listing, List<ConditionItem> items) {
+        List<String> courseCodes = listingService.courseCodesByListing(List.of(listing))
+                .getOrDefault(listing.getId(), List.of());
+        return new ListingView(listing.getId(),
+                listing.getBook() != null ? bookView(listing.getBook()) : null,
+                listing.getType(), listing.getTitle(), listing.getAuthor(), listing.getIsbn(),
+                listing.getPriceVnd(), listing.getConditionGrade(), listing.getOriginality(),
+                listing.isAcceptCash(), listing.isAcceptTransfer(), listing.getCampusArea(),
+                listing.getNote(), listing.getStatus(),
+                listing.getSeller().getDisplayName(), listing.getSeller().isEmailVerified(),
+                courseCodes, items, listing.getCreatedAt().toString());
+    }
+
+    private BookView bookView(Book book) {
+        return new BookView(book.getId(), book.getTitle(), book.getAuthor(), book.getPublisher(), book.getEditionYear(), book.getIsbn(), book.getVerificationStatus());
+    }
+}
