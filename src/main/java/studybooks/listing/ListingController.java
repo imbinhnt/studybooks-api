@@ -9,6 +9,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,6 +24,7 @@ import studybooks.listing.dto.ListingDtos.BookView;
 import studybooks.listing.dto.ListingDtos.ConditionItem;
 import studybooks.listing.dto.ListingDtos.CreateListingRequest;
 import studybooks.listing.dto.ListingDtos.ListingView;
+import studybooks.listing.dto.ListingDtos.UpdateListingRequest;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -64,6 +66,29 @@ public class ListingController {
     @GetMapping("/users/{id}/profile")
     public Map<String, Object> sellerProfile(@PathVariable Long id) {
         return Map.of("data", publicListings.sellerProfile(id));
+    }
+
+    @PutMapping("/me/listings/{id}")
+    public Map<String, Object> updateMyListing(Authentication authentication, @PathVariable Long id,
+                                               @Valid @RequestBody UpdateListingRequest req) {
+        List<ConditionItem> items = req.conditionItems().stream()
+                .map(i -> new ConditionItem(i.itemCode(), i.valueCode())).toList();
+        Listing listing = listingService.updateOwn(currentUser(authentication), id, req, items);
+        return Map.of("data", view(listing, items));
+    }
+
+    @PostMapping("/me/listings/{id}/withdraw")
+    public Map<String, Object> withdrawMyListing(Authentication authentication, @PathVariable Long id) {
+        Listing listing = listingService.withdrawOwn(currentUser(authentication), id);
+        return Map.of("data", view(listing,
+                listingService.itemsByListing(List.of(listing)).getOrDefault(id, List.of())));
+    }
+
+    @PostMapping("/me/listings/{id}/renew")
+    public Map<String, Object> renewMyListing(Authentication authentication, @PathVariable Long id) {
+        Listing listing = listingService.renewOwn(currentUser(authentication), id);
+        return Map.of("data", view(listing,
+                listingService.itemsByListing(List.of(listing)).getOrDefault(id, List.of())));
     }
 
     @GetMapping("/me/listings")
@@ -128,7 +153,7 @@ public class ListingController {
                 listing.isAcceptCash(), listing.isAcceptTransfer(), listing.getCampusArea(),
                 listing.getNote(), listing.getStatus(),
                 listing.getSeller().getDisplayName(), listing.getSeller().isEmailVerified(),
-                courseCodes, items, listing.getCreatedAt().toString());
+                courseCodes, items, listing.getCreatedAt().toString(), listing.getExpiresAt().toString());
     }
 
     private BookView bookView(Book book) {

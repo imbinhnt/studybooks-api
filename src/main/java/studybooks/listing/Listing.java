@@ -100,5 +100,11 @@ public class Listing {
     public boolean isAcceptCash() { return acceptCash; }
     public boolean isAcceptTransfer() { return acceptTransfer; }
     public Instant getExpiresAt() { return expiresAt; }
+    public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
+    public void setPriceVnd(long priceVnd) { this.priceVnd = priceVnd; }
+    public void setConditionGrade(String conditionGrade) { this.conditionGrade = conditionGrade; }
+    public void setNote(String note) { this.note = note != null ? note : ""; }
+    public void setStatus(String status) { this.status = status; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
     public Instant getCreatedAt() { return createdAt; }
 }

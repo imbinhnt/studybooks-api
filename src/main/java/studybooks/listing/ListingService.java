@@ -14,7 +14,9 @@ import studybooks.catalog.repository.BookRepository;
 import studybooks.catalog.repository.CourseRepository;
 import studybooks.common.ApiException;
 import studybooks.listing.dto.ListingDtos.ConditionItem;
+import studybooks.audit.AuditService;
 import studybooks.listing.dto.ListingDtos.CreateListingRequest;
+import studybooks.listing.dto.ListingDtos.UpdateListingRequest;
 
 @Service
 public class ListingService {
@@ -29,16 +31,21 @@ public class ListingService {
     private final BookRepository books;
     private final CourseRepository courses;
     private final studybooks.catalog.repository.CourseBookRepository courseBooks;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final AuditService audit;
 
     public ListingService(ListingRepository listings, ListingConditionItemRepository conditionItems,
                           ListingCourseRepository listingCourses, BookRepository books, CourseRepository courses,
-                          studybooks.catalog.repository.CourseBookRepository courseBooks) {
+                          studybooks.catalog.repository.CourseBookRepository courseBooks,
+                          org.springframework.jdbc.core.simple.JdbcClient jdbc, AuditService audit) {
         this.listings = listings;
         this.conditionItems = conditionItems;
         this.listingCourses = listingCourses;
         this.books = books;
         this.courses = courses;
         this.courseBooks = courseBooks;
+        this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     @Transactional
@@ -140,10 +147,109 @@ public class ListingService {
         return listingsForCourse(course);
     }
 
+    // --- Quản lý tin của mình: sửa, rút, gia hạn ---
+    // Kiểm tra sở hữu trên từng đối tượng (owner column seller_id so với principal),
+    // không chỉ dựa vào giao diện ẩn nút.
+
+    @Transactional
+    public Listing updateOwn(User owner, Long id, UpdateListingRequest req, List<ConditionItem> items) {
+        Listing listing = requireOwnManageable(owner, id);
+        ContactFilter.requireNoContact(req.note());
+        if (!GRADES.contains(req.conditionGrade())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CONDITION_GRADE", "Mức tình trạng không hợp lệ");
+        }
+        Set<String> provided = items.stream().map(ConditionItem::itemCode).collect(Collectors.toSet());
+        if (!provided.containsAll(REQUIRED_ITEMS)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "MISSING_CONDITION_ITEMS",
+                    "Checklist tình trạng thiếu mục bắt buộc: bìa, gáy, trang, ghi chú/highlight");
+        }
+        long price = "SELL".equals(listing.getType()) ? req.priceVnd() : 0L;
+        if ("SELL".equals(listing.getType()) && price <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PRICE", "Giá tin bán phải lớn hơn 0");
+        }
+        String before = "giá " + listing.getPriceVnd() + ", tình trạng " + listing.getConditionGrade();
+        listing.setPriceVnd(price);
+        listing.setConditionGrade(req.conditionGrade());
+        listing.setNote(req.note());
+        listing.setCampusArea(req.campusArea());
+        listing.setAcceptCash(req.acceptCash() == null || req.acceptCash());
+        listing.setAcceptTransfer(req.acceptTransfer() != null && req.acceptTransfer());
+        listing.setUpdatedAt(java.time.Instant.now());
+        conditionItems.deleteAll(conditionItems.findByListing(listing));
+        conditionItems.flush();
+        items.forEach(i -> conditionItems.save(new ListingConditionItem(listing, i.itemCode(), i.valueCode())));
+        Listing saved = listings.save(listing);
+        audit.record("LISTING_UPDATED", id, listing.getStatus(), listing.getStatus(), owner.getId(),
+                "Chủ tin sửa tin (" + before + " -> giá " + price + ", tình trạng " + req.conditionGrade() + ")");
+        return saved;
+    }
+
+    @Transactional
+    public Listing withdrawOwn(User owner, Long id) {
+        Listing listing = requireOwnManageable(owner, id);
+        listing.setStatus("WITHDRAWN");
+        listing.setUpdatedAt(java.time.Instant.now());
+        Listing saved = listings.save(listing);
+        audit.record("LISTING_WITHDRAWN", id, "AVAILABLE", "WITHDRAWN", owner.getId(),
+                "Chủ tin rút tin khỏi sàn");
+        return saved;
+    }
+
+    /** Gia hạn 30 ngày tính từ mốc muộn hơn giữa hiện tại và hạn cũ. */
+    @Transactional
+    public Listing renewOwn(User owner, Long id) {
+        Listing listing = requireOwn(owner, id);
+        if (!"AVAILABLE".equals(listing.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "LISTING_NOT_RENEWABLE",
+                    "Chỉ gia hạn được tin đang sẵn có; tin đang giao dịch, đã rút hoặc đã ẩn không gia hạn được");
+        }
+        requireNoOpenOrder(id);
+        java.time.Instant now = java.time.Instant.now();
+        java.time.Instant base = listing.getExpiresAt().isAfter(now) ? listing.getExpiresAt() : now;
+        listing.setExpiresAt(base.plus(java.time.Duration.ofDays(30)));
+        listing.setUpdatedAt(now);
+        Listing saved = listings.save(listing);
+        audit.record("LISTING_RENEWED", id, listing.getStatus(), listing.getStatus(), owner.getId(),
+                "Chủ tin gia hạn 30 ngày, hạn mới " + listing.getExpiresAt());
+        return saved;
+    }
+
+    private Listing requireOwn(User owner, Long id) {
+        Listing listing = listings.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LISTING_NOT_FOUND",
+                        "Tin không tồn tại"));
+        if (!listing.getSeller().getId().equals(owner.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_LISTING_OWNER",
+                    "Bạn chỉ thao tác được trên tin của chính mình");
+        }
+        return listing;
+    }
+
+    private Listing requireOwnManageable(User owner, Long id) {
+        Listing listing = requireOwn(owner, id);
+        if (!"AVAILABLE".equals(listing.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "LISTING_NOT_AVAILABLE",
+                    "Chỉ sửa hoặc rút được tin đang sẵn có; tin đang giao dịch, đã rút hoặc đã ẩn thì không");
+        }
+        requireNoOpenOrder(id);
+        return listing;
+    }
+
+    private void requireNoOpenOrder(Long listingId) {
+        Integer open = jdbc.sql(
+                        "SELECT COUNT(*) FROM orders WHERE (listing_id = ? OR offered_listing_id = ?) "
+                                + "AND status NOT IN ('REJECTED','COMPLETED','EXPIRED','CANCELLED')")
+                .params(listingId, listingId).query(Integer.class).single();
+        if (open != null && open > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "LISTING_HAS_OPEN_ORDER",
+                    "Tin đang có giao dịch chưa kết thúc nên không sửa, rút hoặc gia hạn được");
+        }
+    }
+
     private List<Listing> listingsForCourse(Course course) {
         return listingCourses.findByCourse(course).stream()
                 .map(ListingCourse::getListing)
-                .filter(l -> "AVAILABLE".equals(l.getStatus()))
+                .filter(l -> "AVAILABLE".equals(l.getStatus()) && l.getExpiresAt().isAfter(java.time.Instant.now()))
                 .toList();
     }
 
