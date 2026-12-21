@@ -23,7 +23,8 @@ public class SearchService {
 
     public record SearchResult(List<SearchItem> items, int page, int size) {}
 
-    public SearchResult search(String query, String course, String grade, String sort, int page, int size) {
+    public SearchResult search(String query, String university, String course, String grade, String sort,
+                               int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         String orderBy = switch (sort == null ? "" : sort) {
@@ -34,19 +35,21 @@ public class SearchService {
             default -> "(match_reason = 'COURSE_CODE') DESC, created_at DESC";
         };
         String q = normalize(query);
+        String universityCode = normalize(university);
         String courseCode = normalize(course);
         List<SearchItem> items = repository.search(
-                q, courseCode, normalize(grade), orderBy, safeSize, safePage * safeSize);
+                q, universityCode, courseCode, normalize(grade), orderBy, safeSize, safePage * safeSize);
         if (items.isEmpty() && safePage == 0 && (!q.isEmpty() || !courseCode.isEmpty())) {
-            recordDemand(q, courseCode);
+            recordDemand(q, universityCode, courseCode);
         }
         return new SearchResult(items, safePage, safeSize);
     }
 
     /** FR-SRCH-07: tim khong co ket qua ghi nhan nhu cau theo mon lam tin hieu tuyen nguon cung. */
-    private void recordDemand(String q, String courseCode) {
-        var course = !courseCode.isEmpty() ? courses.findByCode(courseCode).orElse(null)
-                : courses.findByCode(q.toUpperCase()).orElse(null);
+    private void recordDemand(String q, String universityCode, String courseCode) {
+        var matches = courses.findForSearchDemand(courseCode.isEmpty() ? q.toUpperCase() : courseCode, universityCode);
+        // Một mã môn có thể thuộc nhiều khoa. Chỉ gắn nhu cầu khi xác định được duy nhất một học phần.
+        var course = matches.size() == 1 ? matches.getFirst() : null;
         demands.save(new SearchDemand(course, stripDiacritics(q)));
     }
 
