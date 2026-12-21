@@ -13,6 +13,7 @@ import studybooks.handover.entity.Payment;
 import studybooks.handover.repository.PaymentRepository;
 import studybooks.listing.Listing;
 import studybooks.listing.ListingRepository;
+import studybooks.notification.NotificationService;
 import studybooks.order.entity.Order;
 import studybooks.order.repository.OrderRepository;
 
@@ -37,13 +38,15 @@ public class OrderService {
     private final ListingRepository listings;
     private final PaymentRepository payments;
     private final AuditService audit;
+    private final NotificationService notifications;
 
     public OrderService(OrderRepository orders, ListingRepository listings,
-                        PaymentRepository payments, AuditService audit) {
+                        PaymentRepository payments, AuditService audit, NotificationService notifications) {
         this.orders = orders;
         this.listings = listings;
         this.payments = payments;
         this.audit = audit;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -79,6 +82,8 @@ public class OrderService {
         }
         Order saved = orders.save(order);
         audit.record("ORDER", saved.getId(), null, OrderStatus.REQUESTED.name(), buyer.getId(), "Gui yeu cau");
+        notifications.notify(listing.getSeller().getId(), "ORDER_REQUESTED", saved,
+                buyer.getDisplayName() + " đã gửi yêu cầu giao dịch cho tin “" + listing.getTitle() + "”");
         return saved;
     }
 
@@ -139,6 +144,8 @@ public class OrderService {
             }
             orders.suspendRequestsOnListing(order.getOfferedListing().getId(), order.getId());
         }
+        var autoRejected = orders.findByListingAndStatusIn(order.getListing(), List.of(OrderStatus.REQUESTED))
+                .stream().filter(other -> !other.getId().equals(orderId)).toList();
         orders.rejectOtherRequests(order.getListing().getId(), order.getId());
         if ("SELL".equals(order.getListing().getType())) {
             order.setPriceVnd(order.getListing().getPriceVnd());
@@ -154,6 +161,10 @@ public class OrderService {
             transition(order, OrderStatus.AWAITING_HANDOVER, seller, "Cho giao nhan");
             order.setExpiresAt(Instant.now().plus(HANDOVER_TIMEOUT_HOURS, ChronoUnit.HOURS));
         }
+        notifications.notify(order.getBuyer().getId(), "ORDER_ACCEPTED", order,
+                "Chủ tin đã duyệt yêu cầu của bạn cho tin “" + order.getListing().getTitle() + "”");
+        autoRejected.forEach(other -> notifications.notify(other.getBuyer().getId(), "ORDER_REJECTED", other,
+                "Yêu cầu của bạn cho tin “" + other.getListing().getTitle() + "” đã bị từ chối"));
         return order;
     }
 
@@ -162,6 +173,8 @@ public class OrderService {
         Order order = requireOrder(orderId);
         requireSeller(order, seller);
         transition(order, OrderStatus.REJECTED, seller, "Nguoi ban tu choi");
+        notifications.notify(order.getBuyer().getId(), "ORDER_REJECTED", order,
+                "Yêu cầu của bạn cho tin “" + order.getListing().getTitle() + "” đã bị từ chối");
         return order;
     }
 
@@ -228,6 +241,9 @@ public class OrderService {
         audit.record("ORDER", orderId, OrderStatus.AWAITING_HANDOVER.name(), OrderStatus.COMPLETED.name(),
                 actor != null ? actor.getId() : null, "Ban giao hoan tat");
         order.setStatus(OrderStatus.COMPLETED);
+        String done = "Giao dịch cho tin “" + order.getListing().getTitle() + "” đã hoàn tất";
+        notifications.notify(order.getBuyer().getId(), "ORDER_COMPLETED", order, done);
+        notifications.notify(order.getSeller().getId(), "ORDER_COMPLETED", order, done);
         return order;
     }
 

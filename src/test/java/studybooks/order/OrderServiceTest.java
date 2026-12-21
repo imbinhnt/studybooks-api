@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,6 +17,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.mockito.junit.jupiter.MockitoExtension;
 import studybooks.audit.AuditLogRepository;
 import studybooks.audit.AuditService;
@@ -25,6 +28,7 @@ import studybooks.handover.entity.Payment;
 import studybooks.handover.repository.PaymentRepository;
 import studybooks.listing.Listing;
 import studybooks.listing.ListingRepository;
+import studybooks.notification.NotificationService;
 import studybooks.order.entity.Order;
 import studybooks.order.repository.OrderRepository;
 
@@ -44,7 +48,14 @@ class OrderServiceTest {
 
     @org.junit.jupiter.api.BeforeEach
     void setUp() {
-        service = new OrderService(orders, listings, payments, new AuditService(auditLogs));
+        // NotificationService thật trên JdbcClient giả: Mockito không mock được class này trên Java 25.
+        JdbcClient jdbc = Mockito.mock(JdbcClient.class);
+        JdbcClient.StatementSpec spec = Mockito.mock(JdbcClient.StatementSpec.class);
+        Mockito.lenient().when(jdbc.sql(anyString())).thenReturn(spec);
+        Mockito.lenient().when(spec.params(any(), any(), any(), any())).thenReturn(spec);
+        Mockito.lenient().when(orders.findByListingAndStatusIn(any(), any())).thenReturn(List.of());
+        service = new OrderService(orders, listings, payments, new AuditService(auditLogs),
+                new NotificationService(jdbc));
     }
 
     private User user(long id, String email) {
