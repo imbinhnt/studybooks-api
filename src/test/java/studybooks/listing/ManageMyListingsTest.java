@@ -79,16 +79,18 @@ class ManageMyListingsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.priceVnd").value(80000));
 
-        // Gia hạn: hạn cũ còn ~30 ngày nên cộng tiếp 30 ngày từ hạn cũ.
-        String before = jdbc.sql("SELECT expires_at::text FROM listings WHERE id = ?")
-                .param(id).query(String.class).single();
+        // Gia hạn không cộng dồn (QA16-08): bấm hai lần, hạn vẫn không vượt
+        // quá hiện tại + 30 ngày.
         mvc.perform(post("/api/v1/me/listings/" + id + "/renew")
                         .header("Authorization", "Bearer " + owner))
                 .andExpect(status().isOk());
-        Long days = jdbc.sql("SELECT EXTRACT(EPOCH FROM (expires_at - ?::timestamptz)) / 86400 "
+        mvc.perform(post("/api/v1/me/listings/" + id + "/renew")
+                        .header("Authorization", "Bearer " + owner))
+                .andExpect(status().isOk());
+        Double daysFromNow = jdbc.sql("SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 "
                         + "FROM listings WHERE id = ?")
-                .params(before, id).query(Double.class).single().longValue();
-        assertThat(days).isEqualTo(30L);
+                .param(id).query(Double.class).single();
+        assertThat(daysFromNow).isBetween(29.0, 30.0);
 
         mvc.perform(post("/api/v1/me/listings/" + id + "/withdraw")
                         .header("Authorization", "Bearer " + owner))
@@ -102,7 +104,8 @@ class ManageMyListingsTest {
         Integer audits = jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE entity_id = ? "
                         + "AND entity_type IN ('LISTING_UPDATED','LISTING_RENEWED','LISTING_WITHDRAWN')")
                 .param(id).query(Integer.class).single();
-        assertThat(audits).isEqualTo(3);
+        // Sửa 1 + gia hạn 2 lần + rút 1.
+        assertThat(audits).isEqualTo(4);
     }
 
     @Test
