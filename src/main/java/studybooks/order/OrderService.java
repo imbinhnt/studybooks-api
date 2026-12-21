@@ -254,9 +254,19 @@ public class OrderService {
                 OrderStatus.REQUESTED, OrderStatus.SUSPENDED, OrderStatus.ACCEPTED,
                 OrderStatus.AWAITING_PAYMENT, OrderStatus.AWAITING_HANDOVER), now);
         for (Order order : due) {
-            boolean held = order.getStatus().holdsListing();
-            transition(order, OrderStatus.EXPIRED, null, "Het han buoc cho");
-            if (held) releaseListings(order);
+            // Đã thu tiền mà quá hạn bàn giao: vào DISPUTED để người xử lý,
+            // không tự hết hạn mở lại sách bán cho người khác.
+            boolean paidConfirmed = order.getStatus() == OrderStatus.AWAITING_HANDOVER
+                    && payments.findByOrder(order)
+                            .map(payment -> "CONFIRMED_BY_SELLER".equals(payment.getStatus()))
+                            .orElse(false);
+            if (paidConfirmed) {
+                transition(order, OrderStatus.DISPUTED, null, "Da thu tien nhung qua han ban giao");
+            } else {
+                boolean held = order.getStatus().holdsListing();
+                transition(order, OrderStatus.EXPIRED, null, "Het han buoc cho");
+                if (held) releaseListings(order);
+            }
             changed++;
         }
         List<Order> paidDue = orders.findByStatusInAndExpiresAtBefore(
