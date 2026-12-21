@@ -44,7 +44,8 @@ public class PublicListingService {
     @Transactional(readOnly = true)
     public ListingDetailView detail(Long id) {
         Listing listing = listings.findById(id)
-                .filter(l -> !"HIDDEN_PENDING_REVIEW".equals(l.getStatus()))
+                .filter(l -> "AVAILABLE".equals(l.getStatus()) || "IN_TRANSACTION".equals(l.getStatus()) || "COMPLETED".equals(l.getStatus()))
+                .filter(l -> !"AVAILABLE".equals(l.getStatus()) || l.getExpiresAt().isAfter(java.time.Instant.now()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LISTING_NOT_FOUND",
                         "Tin không tồn tại hoặc đã bị ẩn"));
         List<CourseSummary> courses = listingCourses.findByListingIn(List.of(listing)).stream()
@@ -65,7 +66,7 @@ public class PublicListingService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND",
                         "Không tìm thấy người bán"));
         List<Listing> available = listings.findBySellerOrderByCreatedAtDesc(seller).stream()
-                .filter(l -> "AVAILABLE".equals(l.getStatus())).toList();
+                .filter(l -> "AVAILABLE".equals(l.getStatus()) && l.getExpiresAt().isAfter(java.time.Instant.now())).toList();
         Map<Long, List<String>> codes = new java.util.HashMap<>();
         for (ListingCourse lc : listingCourses.findByListingIn(available)) {
             codes.computeIfAbsent(lc.getListing().getId(), k -> new java.util.ArrayList<>())

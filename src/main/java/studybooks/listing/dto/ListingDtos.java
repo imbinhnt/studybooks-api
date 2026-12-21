@@ -38,7 +38,18 @@ public final class ListingDtos {
                               long priceVnd, String conditionGrade, String originality,
                               boolean acceptCash, boolean acceptTransfer, String campusArea,
                               String note, String status, String sellerName, boolean sellerEmailVerified,
-                              List<String> courseCodes, List<ConditionItem> conditionItems, String createdAt) {}
+                              List<String> courseCodes, List<ConditionItem> conditionItems, String createdAt,
+                              String expiresAt) {}
+
+    /** Sửa tin của mình: không đổi loại tin, học phần hay sách danh mục. */
+    public record UpdateListingRequest(
+            long priceVnd,
+            @NotBlank String conditionGrade,
+            Boolean acceptCash,
+            Boolean acceptTransfer,
+            String campusArea,
+            String note,
+            @NotNull List<ConditionItemRequest> conditionItems) {}
 
     /** Chủ tin công khai: không email, không liên hệ. Điểm null khi chưa có đánh giá. */
     public record SellerSummary(Long id, String displayName, String universityCode, String universityName,
