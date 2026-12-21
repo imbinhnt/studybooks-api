@@ -61,7 +61,14 @@ class ContactFilterAndProfileTest {
                 "không chín không một hai ba bốn năm sáu bảy, số không901234567",
                 "Nhắn zalo.me/nguoiban hoặc facebook.com/nguoiban",
                 "Email minh.nguyen@gmail.com",
-                "Xem thêm tại instagram.com/sachcu và t.me/sachcu"}) {
+                "Xem thêm tại instagram.com/sachcu và t.me/sachcu",
+                // QA16-05: các cách viết lách từng qua mặt bộ lọc.
+                "không chín không một hai ba bốn năm sáu bảy",
+                "khong 9 khong 1 2 3 4 5 6 7",
+                "(+84) 901 234 567",
+                "qa16 @ gmail . com",
+                "liên hệ qua fb nhé nguoiban",
+                "nhắn zalo cho mình để xem sách"}) {
             createListing(token, note)
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("CONTACT_IN_DESCRIPTION"));
@@ -75,6 +82,8 @@ class ContactFilterAndProfileTest {
                         + "học phần COMP1015 chương 3 đến 5, còn mới 90%")
                 .andExpect(status().isCreated());
         createListing(token, "Sách Toán 12 tập 1, xuất bản 2019, ISBN 978-604-0-12345-6")
+                .andExpect(status().isCreated());
+        createListing(token, "Bản in năm hai không hai bốn, học kỳ 7, còn mới chín mươi phần trăm")
                 .andExpect(status().isCreated());
     }
 
