@@ -29,13 +29,16 @@ import studybooks.listing.dto.ListingDtos.ListingView;
 public class ListingController {
 
     private final ListingService listingService;
+    private final PublicListingService publicListings;
     private final UserRepository users;
     private final CourseRepository courses;
     private final CourseBookRepository courseBooks;
 
-    public ListingController(ListingService listingService, UserRepository users,
+    public ListingController(ListingService listingService, PublicListingService publicListings,
+                             UserRepository users,
                              CourseRepository courses, CourseBookRepository courseBooks) {
         this.listingService = listingService;
+        this.publicListings = publicListings;
         this.users = users;
         this.courses = courses;
         this.courseBooks = courseBooks;
@@ -51,6 +54,16 @@ public class ListingController {
                 .map(i -> new ConditionItem(i.itemCode(), i.valueCode())).toList();
         Listing listing = listingService.create(seller, req, items);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", view(listing, items)));
+    }
+
+    @GetMapping("/listings/{id}")
+    public Map<String, Object> listingDetail(@PathVariable Long id) {
+        return Map.of("data", publicListings.detail(id));
+    }
+
+    @GetMapping("/users/{id}/profile")
+    public Map<String, Object> sellerProfile(@PathVariable Long id) {
+        return Map.of("data", publicListings.sellerProfile(id));
     }
 
     @GetMapping("/me/listings")
