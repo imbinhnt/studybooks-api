@@ -53,6 +53,7 @@ public class OrderService {
             var replay = orders.findByBuyerAndIdempotencyKey(buyer, idempotencyKey);
             if (replay.isPresent()) return replay.get();
         }
+        listings.lockForRequest(listingId, offeredListingId);
         Listing listing = listings.findById(listingId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LISTING_NOT_FOUND", "Không tìm thấy tin"));
         if (listing.getSeller().getId().equals(buyer.getId())) {
@@ -63,6 +64,9 @@ public class OrderService {
         }
         if (orders.existsByBuyerAndListingAndStatusIn(buyer, listing, OPEN_STATUSES)) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_REQUEST", "Bạn đã có một yêu cầu đang mở cho tin này");
+        }
+        if (offeredListingId != null && !"EXCHANGE".equals(listing.getType())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNEXPECTED_OFFERED_LISTING", "Chỉ tin đổi mới nhận sách đem đổi");
         }
         long amount = validateAndAmount(listing, buyer, paymentMethod, offeredListingId, topUpVnd);
         Order order = new Order(listing, buyer, amount,
