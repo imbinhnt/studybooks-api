@@ -43,6 +43,11 @@ public class OrderController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", view(order)));
     }
 
+    @GetMapping("/orders/{id}/timeline")
+    public Map<String, Object> timeline(Authentication authentication, @PathVariable Long id) {
+        return Map.of("data", orderService.timeline(currentUser(authentication), id));
+    }
+
     @PostMapping("/orders/{id}/accept")
     public Map<String, Object> accept(Authentication authentication, @PathVariable Long id,
                                       @RequestBody(required = false) AcceptOrderRequest req) {

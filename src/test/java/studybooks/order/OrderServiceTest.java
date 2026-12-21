@@ -55,7 +55,7 @@ class OrderServiceTest {
         Mockito.lenient().when(spec.params(any(), any(), any(), any())).thenReturn(spec);
         Mockito.lenient().when(orders.findByListingAndStatusIn(any(), any())).thenReturn(List.of());
         service = new OrderService(orders, listings, payments, new AuditService(auditLogs),
-                new NotificationService(jdbc));
+                new NotificationService(jdbc), jdbc);
     }
 
     private User user(long id, String email) {
