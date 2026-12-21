@@ -43,6 +43,7 @@ public class ListingService {
 
     @Transactional
     public Listing create(User seller, CreateListingRequest req, List<ConditionItem> items) {
+        ContactFilter.requireNoContact(req.note());
         String type = req.type() == null || req.type().isBlank() ? "SELL" : req.type();
         if (!TYPES.contains(type)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LISTING_TYPE", "Loại tin không hợp lệ");
