@@ -33,7 +33,7 @@ public class SearchRepository {
                                WHEN :q <> '' AND COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%' THEN 'AUTHOR'
                                ELSE 'COURSE'
                            END AS match_reason,
-                           u.display_name AS seller_name, u.email_verified, l.created_at,
+                           u.id AS seller_id, u.display_name AS seller_name, u.email_verified, l.created_at,
                            rating.avg_stars AS seller_rating_average, rating.cnt AS seller_rating_count,
                            ROW_NUMBER() OVER (PARTITION BY l.id
                                ORDER BY (lower(c.code) = lower(:q)) DESC, c.code, c.id) AS rn
@@ -74,7 +74,7 @@ public class SearchRepository {
                 (Integer) rs.getObject("edition_year"), rs.getString("course_code"), rs.getString("course_name"),
                 rs.getString("university_code"), rs.getString("university_name"),
                 rs.getLong("price_vnd"), rs.getString("condition_grade"), rs.getString("type"),
-                rs.getString("originality"), rs.getString("match_reason"), rs.getString("seller_name"),
+                rs.getString("originality"), rs.getString("match_reason"), rs.getLong("seller_id"), rs.getString("seller_name"),
                 rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString(),
                 (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count"),
                 (Integer) rs.getObject("course_typical_semester")));
