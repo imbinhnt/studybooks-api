@@ -22,10 +22,11 @@ public class SearchController {
             @RequestParam(defaultValue = "") String university,
             @RequestParam(defaultValue = "") String course,
             @RequestParam(defaultValue = "") String grade,
-            @RequestParam(defaultValue = "newest") String sort,
+            @RequestParam(defaultValue = "") String type,
+            @RequestParam(defaultValue = "") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        SearchService.SearchResult result = searchService.search(q, university, course, grade, sort, page, size);
+        SearchService.SearchResult result = searchService.search(q, university, course, grade, type, sort, page, size);
         return Map.of(
                 "data", result.items(),
                 "meta", Map.of("page", result.page(), "size", result.size(), "returned", result.items().size()));

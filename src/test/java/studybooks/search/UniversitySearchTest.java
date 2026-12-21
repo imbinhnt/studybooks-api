@@ -50,9 +50,10 @@ class UniversitySearchTest {
         mockMvc.perform(search().param("university", " hCmUe ").param("sort", "price_asc"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].title", containsInAnyOrder("S1", "S2", "S4")))
-                .andExpect(jsonPath("$.data[0].title").value("S4"))
-                .andExpect(jsonPath("$.data[0].originality").value("PHOTO"))
-                .andExpect(jsonPath("$.data[0].universityName").value("Trường Đại học Sư phạm TP.HCM"));
+                // Tin tặng không có giá bán nên xếp cuối khi sắp theo giá (Task 13).
+                .andExpect(jsonPath("$.data[2].title").value("S4"))
+                .andExpect(jsonPath("$.data[2].originality").value("PHOTO"))
+                .andExpect(jsonPath("$.data[2].universityName").value("Trường Đại học Sư phạm TP.HCM"));
     }
 
     @Test
