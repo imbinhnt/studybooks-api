@@ -15,7 +15,7 @@ public class SearchRepository {
         this.jdbc = jdbc;
     }
 
-    public List<SearchItem> search(String query, String university, String course, String grade,
+    public List<SearchItem> search(String query, String university, String course, String grade, String type,
                                    String orderBy, int limit, int offset) {
         String sql = """
                 SELECT * FROM (
@@ -56,6 +56,7 @@ public class SearchRepository {
                       AND (:university = '' OR lower(uni.code) = lower(:university))
                       AND (:course = '' OR c.code = :course)
                       AND (:grade = '' OR l.condition_grade = :grade)
+                      AND (:type = '' OR l.type = :type)
                 ) ranked
                 WHERE rn = 1
                 ORDER BY
@@ -67,6 +68,7 @@ public class SearchRepository {
                 .addValue("university", university)
                 .addValue("course", course)
                 .addValue("grade", grade)
+                .addValue("type", type)
                 .addValue("size", limit)
                 .addValue("offset", offset);
         return jdbc.query(sql, params, (rs, row) -> new SearchItem(

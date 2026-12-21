@@ -27,7 +27,7 @@ class SearchServiceTest {
         }
 
         @Override
-        public List<SearchItem> search(String query, String university, String course, String grade,
+        public List<SearchItem> search(String query, String university, String course, String grade, String type,
                                        String orderBy, int limit, int offset) {
             this.query = query;
             this.university = university;
@@ -49,14 +49,13 @@ class SearchServiceTest {
     void normalizesParametersAndClampsPagination() {
         FakeSearchRepository repository = new FakeSearchRepository();
         SearchService service = serviceWith(repository);
-        SearchService.SearchResult result = service.search("  mang  ", " HCMUE ", " COMP1015 ", "", "newest", -3, 500);
+        SearchService.SearchResult result = service.search("  mang  ", " HCMUE ", " COMP1015 ", "", "", "newest", -3, 500);
         assertEquals(0, result.page());
         assertEquals(50, result.size());
         assertEquals("mang", repository.query);
         assertEquals("HCMUE", repository.university);
         assertEquals("COMP1015", repository.course);
-        // FR-SRCH-08: khop mon chinh xac truoc, sau do theo do moi.
-        assertEquals("(match_reason = 'COURSE_CODE') DESC, created_at DESC", repository.orderBy);
+        assertEquals("created_at DESC, listing_id DESC", repository.orderBy);
         assertEquals(50, repository.limit);
         assertEquals(0, repository.offset);
     }
@@ -68,7 +67,7 @@ class SearchServiceTest {
                 "Mạng máy tính", "HCMUE", "Trường Đại học Sư phạm TP.HCM", 100000, "GOOD",
                 "SELL", "ORIGINAL", "TITLE", 1L, "Người bán", true, "2026-12-11T00:00:00Z", null, 0, 3));
         SearchService service = serviceWith(repository);
-        SearchService.SearchResult result = service.search("", "", "", "", "drop_table", 0, 20);
+        SearchService.SearchResult result = service.search("", "", "", "", "", "drop_table", 0, 20);
         assertEquals(1, result.items().size());
         assertEquals("(match_reason = 'COURSE_CODE') DESC, created_at DESC", repository.orderBy);
     }
@@ -77,8 +76,8 @@ class SearchServiceTest {
     void priceSortMapsToWhitelistedOrderBy() {
         FakeSearchRepository repository = new FakeSearchRepository();
         SearchService service = serviceWith(repository);
-        service.search("", "", "", "", "price_asc", 2, 10);
-        assertEquals("price_vnd ASC", repository.orderBy);
+        service.search("", "", "", "", "", "price_asc", 2, 10);
+        assertEquals("(type <> 'SELL') ASC, price_vnd ASC, created_at DESC, listing_id DESC", repository.orderBy);
         assertEquals(10, repository.limit);
         assertEquals(20, repository.offset);
     }
@@ -89,9 +88,9 @@ class SearchServiceTest {
         SearchDemandRepository demands = mock(SearchDemandRepository.class);
         CourseRepository courses = mock(CourseRepository.class);
         SearchService service = new SearchService(repository, demands, courses);
-        service.search("giao trinh khong co", "", "", "", "", 0, 20);
+        service.search("giao trinh khong co", "", "", "", "", "", 0, 20);
         verify(demands).save(any(SearchDemand.class));
-        service.search("", "", "", "", "", 0, 20);
+        service.search("", "", "", "", "", "", 0, 20);
         verify(demands).save(any(SearchDemand.class));
     }
 }

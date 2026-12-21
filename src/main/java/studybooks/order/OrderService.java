@@ -39,14 +39,17 @@ public class OrderService {
     private final PaymentRepository payments;
     private final AuditService audit;
     private final NotificationService notifications;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     public OrderService(OrderRepository orders, ListingRepository listings,
-                        PaymentRepository payments, AuditService audit, NotificationService notifications) {
+                        PaymentRepository payments, AuditService audit, NotificationService notifications,
+                        org.springframework.jdbc.core.simple.JdbcClient jdbc) {
         this.orders = orders;
         this.listings = listings;
         this.payments = payments;
         this.audit = audit;
         this.notifications = notifications;
+        this.jdbc = jdbc;
     }
 
     @Transactional
@@ -297,6 +300,46 @@ public class OrderService {
 
     private OrderTransitions.Context context(Order order) {
         return new OrderTransitions.Context(order.getPaymentMethod(), order.getPriceVnd());
+    }
+
+    public record TimelineEntry(String status, String label, String at) {}
+
+    /** Dòng thời gian đơn từ audit_log; chỉ hai bên trong đơn xem được. */
+    public java.util.List<TimelineEntry> timeline(User user, Long orderId) {
+        Order order = orders.findById(orderId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND",
+                        "Không tìm thấy đơn"));
+        if (!order.getBuyer().getId().equals(user.getId())
+                && !order.getSeller().getId().equals(user.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORDER_PARTICIPANT",
+                    "Chỉ hai bên trong giao dịch mới xem được dòng thời gian");
+        }
+        return jdbc.sql("SELECT to_status, created_at FROM audit_log "
+                        + "WHERE entity_type = 'ORDER' AND entity_id = ? AND to_status IS NOT NULL "
+                        + "ORDER BY created_at, id")
+                .param(orderId)
+                .query((rs, row) -> new TimelineEntry(rs.getString(1),
+                        timelineLabel(rs.getString(1)),
+                        rs.getTimestamp(2).toInstant().toString()))
+                .list();
+    }
+
+    private String timelineLabel(String status) {
+        return switch (status) {
+            case "REQUESTED" -> "Đã gửi yêu cầu";
+            case "SUSPENDED" -> "Yêu cầu tạm treo";
+            case "ACCEPTED" -> "Chủ tin đã duyệt";
+            case "AWAITING_PAYMENT" -> "Chờ thanh toán";
+            case "BUYER_REPORTED_PAID" -> "Người mua báo đã trả";
+            case "SELLER_CONFIRMED_RECEIVED" -> "Chủ tin xác nhận đã thu tiền";
+            case "AWAITING_HANDOVER" -> "Chờ bàn giao";
+            case "COMPLETED" -> "Hoàn tất giao dịch";
+            case "REJECTED" -> "Yêu cầu bị từ chối";
+            case "CANCELLED" -> "Đã hủy";
+            case "EXPIRED" -> "Đã hết hạn chờ";
+            case "DISPUTED" -> "Đang tranh chấp, chờ xử lý";
+            default -> status;
+        };
     }
 
     private void transition(Order order, OrderStatus to, User actor, String reason) {
