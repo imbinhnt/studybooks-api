@@ -54,6 +54,7 @@ public class User {
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public String getDisplayName() { return displayName; }
+    public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getContactText() { return contactText; }
     public void setContactText(String contactText) { this.contactText = contactText; }
     public University getUniversity() { return university; }

@@ -15,6 +15,8 @@ public final class AuthDtos {
 
     public record LoginRequest(@NotBlank String email, @NotBlank String password) {}
 
+    public record UpdateProfileRequest(String displayName) {}
+
     public record RefreshRequest(@NotBlank String refreshToken) {}
 
     public record UserView(Long id, String email, String displayName, boolean emailVerified,
