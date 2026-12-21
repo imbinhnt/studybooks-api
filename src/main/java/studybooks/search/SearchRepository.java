@@ -15,7 +15,8 @@ public class SearchRepository {
         this.jdbc = jdbc;
     }
 
-    public List<SearchItem> search(String query, String course, String grade, String orderBy, int limit, int offset) {
+    public List<SearchItem> search(String query, String university, String course, String grade,
+                                   String orderBy, int limit, int offset) {
         String sql = """
                 SELECT * FROM (
                     SELECT l.id AS listing_id, b.id AS book_id,
@@ -23,6 +24,7 @@ public class SearchRepository {
                            COALESCE(l.author, b.author) AS author,
                            b.edition_year,
                            c.code AS course_code, c.name AS course_name,
+                           uni.code AS university_code, uni.name AS university_name,
                            l.price_vnd, l.condition_grade, l.type, l.originality,
                            CASE
                                WHEN :q <> '' AND lower(c.code) = lower(:q) THEN 'COURSE_CODE'
@@ -32,18 +34,26 @@ public class SearchRepository {
                                ELSE 'COURSE'
                            END AS match_reason,
                            u.display_name AS seller_name, u.email_verified, l.created_at,
+                           rating.avg_stars AS seller_rating_average, rating.cnt AS seller_rating_count,
                            ROW_NUMBER() OVER (PARTITION BY l.id
-                               ORDER BY (lower(c.code) = lower(:q)) DESC, c.code) AS rn
+                               ORDER BY (lower(c.code) = lower(:q)) DESC, c.code, c.id) AS rn
                     FROM listings l
                     LEFT JOIN books b ON b.id = l.book_id
                     JOIN listing_courses lc ON lc.listing_id = l.id
                     JOIN courses c ON c.id = lc.course_id
+                    JOIN faculties f ON f.id = c.faculty_id
+                    JOIN universities uni ON uni.id = f.university_id
                     JOIN users u ON u.id = l.seller_id
+                    LEFT JOIN LATERAL (
+                        SELECT avg(stars)::float8 AS avg_stars, count(*) AS cnt
+                        FROM ratings WHERE ratee_id = u.id AND hidden_at IS NULL
+                    ) rating ON TRUE
                     WHERE l.status = 'AVAILABLE'
                       AND (:q = '' OR COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR c.name_unaccented LIKE '%' || lower(unaccent(:q)) || '%'
                            OR lower(c.code) = lower(:q))
+                      AND (:university = '' OR lower(uni.code) = lower(:university))
                       AND (:course = '' OR c.code = :course)
                       AND (:grade = '' OR l.condition_grade = :grade)
                 ) ranked
@@ -54,6 +64,7 @@ public class SearchRepository {
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("q", query)
+                .addValue("university", university)
                 .addValue("course", course)
                 .addValue("grade", grade)
                 .addValue("size", limit)
@@ -61,8 +72,10 @@ public class SearchRepository {
         return jdbc.query(sql, params, (rs, row) -> new SearchItem(
                 rs.getLong("listing_id"), (Long) rs.getObject("book_id"), rs.getString("title"), rs.getString("author"),
                 (Integer) rs.getObject("edition_year"), rs.getString("course_code"), rs.getString("course_name"),
+                rs.getString("university_code"), rs.getString("university_name"),
                 rs.getLong("price_vnd"), rs.getString("condition_grade"), rs.getString("type"),
                 rs.getString("originality"), rs.getString("match_reason"), rs.getString("seller_name"),
-                rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString()));
+                rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString(),
+                (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count")));
     }
 }
