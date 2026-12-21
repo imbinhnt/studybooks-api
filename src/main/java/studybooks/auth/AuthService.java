@@ -74,6 +74,20 @@ public class AuthService {
     }
 
     @Transactional
+    public User updateDisplayName(Long userId, String displayName) {
+        String name = displayName == null ? "" : displayName.trim();
+        if (name.length() < 2 || name.length() > 120) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DISPLAY_NAME",
+                    "Tên hiển thị từ 2 đến 120 ký tự");
+        }
+        User user = users.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "USER_NOT_FOUND",
+                        "Người dùng không tồn tại"));
+        user.setDisplayName(name);
+        return users.save(user);
+    }
+
+    @Transactional
     public void logout(String rawRefreshToken) {
         refreshTokens.findByTokenHash(jwtService.hash(rawRefreshToken)).ifPresent(RefreshToken::revoke);
     }

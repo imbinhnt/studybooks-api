@@ -7,12 +7,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import studybooks.auth.dto.AuthDtos.AuthView;
 import studybooks.auth.dto.AuthDtos.LoginRequest;
 import studybooks.auth.dto.AuthDtos.RefreshRequest;
+import studybooks.auth.dto.AuthDtos.UpdateProfileRequest;
 import studybooks.auth.dto.AuthDtos.RegisterRequest;
 import studybooks.auth.dto.AuthDtos.UserView;
 import studybooks.common.ApiException;
@@ -58,6 +60,14 @@ public class AuthController {
         Long userId = (Long) authentication.getPrincipal();
         User user = users.findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "USER_NOT_FOUND", "Người dùng không tồn tại"));
+        return Map.of("data", userView(user));
+    }
+
+    @PutMapping("/me/profile")
+    public Map<String, Object> updateProfile(Authentication authentication,
+                                             @RequestBody(required = false) UpdateProfileRequest req) {
+        Long userId = (Long) authentication.getPrincipal();
+        User user = authService.updateDisplayName(userId, req == null ? null : req.displayName());
         return Map.of("data", userView(user));
     }
 
