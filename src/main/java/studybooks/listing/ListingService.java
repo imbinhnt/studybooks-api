@@ -24,6 +24,11 @@ public class ListingService {
     public static final Set<String> REQUIRED_ITEMS = Set.of("cover", "spine", "pages", "handwriting");
     public static final Set<String> GRADES = Set.of("LIKE_NEW", "GOOD", "FAIR", "WORN");
     public static final Set<String> TYPES = Set.of("SELL", "EXCHANGE", "GIFT");
+    // Trần hợp lý cho giáo trình cũ (QA16-09): chặn giá phi lý và nội dung quá dài,
+    // vẫn rộng hơn nhiều so với tin demo hiện có (giá tối đa 160.000đ, tiêu đề 98 ký tự).
+    public static final long MAX_PRICE_VND = 5_000_000L;
+    public static final int MAX_TITLE_LENGTH = 200;
+    public static final int MAX_NOTE_LENGTH = 2_000;
 
     private final ListingRepository listings;
     private final ListingConditionItemRepository conditionItems;
@@ -50,6 +55,7 @@ public class ListingService {
 
     @Transactional
     public Listing create(User seller, CreateListingRequest req, List<ConditionItem> items) {
+        requireNoteLength(req.note());
         ContactFilter.requireNoContact(req.note());
         String type = req.type() == null || req.type().isBlank() ? "SELL" : req.type();
         if (!TYPES.contains(type)) {
@@ -76,6 +82,10 @@ public class ListingService {
                 if (req.priceVnd() <= 0) {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PRICE", "Giá tin bán phải lớn hơn 0");
                 }
+                if (req.priceVnd() > MAX_PRICE_VND) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PRICE",
+                            "Giá tin bán tối đa 5.000.000đ cho giáo trình cũ");
+                }
                 yield req.priceVnd();
             }
             case "GIFT" -> 0L;
@@ -91,6 +101,10 @@ public class ListingService {
         if (title == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TITLE_REQUIRED",
                     "Hãy chọn sách chuẩn trong danh mục hoặc nhập tên sách");
+        }
+        if (title.length() > MAX_TITLE_LENGTH) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TITLE_TOO_LONG",
+                    "Tên sách tối đa 200 ký tự");
         }
         List<Course> attached = resolveCourses(req, book);
         if (attached.isEmpty()) {
@@ -154,6 +168,7 @@ public class ListingService {
     @Transactional
     public Listing updateOwn(User owner, Long id, UpdateListingRequest req, List<ConditionItem> items) {
         Listing listing = requireOwnManageable(owner, id);
+        requireNoteLength(req.note());
         ContactFilter.requireNoContact(req.note());
         if (!GRADES.contains(req.conditionGrade())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CONDITION_GRADE", "Mức tình trạng không hợp lệ");
@@ -166,6 +181,10 @@ public class ListingService {
         long price = "SELL".equals(listing.getType()) ? req.priceVnd() : 0L;
         if ("SELL".equals(listing.getType()) && price <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PRICE", "Giá tin bán phải lớn hơn 0");
+        }
+        if ("SELL".equals(listing.getType()) && price > MAX_PRICE_VND) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PRICE",
+                    "Giá tin bán tối đa 5.000.000đ cho giáo trình cũ");
         }
         String before = "giá " + listing.getPriceVnd() + ", tình trạng " + listing.getConditionGrade();
         listing.setPriceVnd(price);
@@ -195,7 +214,10 @@ public class ListingService {
         return saved;
     }
 
-    /** Gia hạn 30 ngày tính từ mốc muộn hơn giữa hiện tại và hạn cũ. */
+    /**
+     * Gia hạn đặt hạn thành hiện tại + 30 ngày (QA16-08): bấm nhiều lần không
+     * cộng dồn, hạn không bao giờ vượt quá 30 ngày kể từ lúc gia hạn.
+     */
     @Transactional
     public Listing renewOwn(User owner, Long id) {
         Listing listing = requireOwn(owner, id);
@@ -205,13 +227,19 @@ public class ListingService {
         }
         requireNoOpenOrder(id);
         java.time.Instant now = java.time.Instant.now();
-        java.time.Instant base = listing.getExpiresAt().isAfter(now) ? listing.getExpiresAt() : now;
-        listing.setExpiresAt(base.plus(java.time.Duration.ofDays(30)));
+        listing.setExpiresAt(now.plus(java.time.Duration.ofDays(30)));
         listing.setUpdatedAt(now);
         Listing saved = listings.save(listing);
         audit.record("LISTING_RENEWED", id, listing.getStatus(), listing.getStatus(), owner.getId(),
-                "Chủ tin gia hạn 30 ngày, hạn mới " + listing.getExpiresAt());
+                "Chủ tin gia hạn tới 30 ngày từ hiện tại, hạn mới " + listing.getExpiresAt());
         return saved;
+    }
+
+    private void requireNoteLength(String note) {
+        if (note != null && note.length() > MAX_NOTE_LENGTH) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOTE_TOO_LONG",
+                    "Mô tả tin tối đa 2.000 ký tự");
+        }
     }
 
     private Listing requireOwn(User owner, Long id) {

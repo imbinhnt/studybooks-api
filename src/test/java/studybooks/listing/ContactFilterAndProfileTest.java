@@ -88,6 +88,38 @@ class ContactFilterAndProfileTest {
     }
 
     @Test
+    void listingPriceTitleAndNoteLimits() throws Exception {
+        String token = register("loc03@student.hcmue.edu.vn", "Người Bán Giới Hạn");
+        // QA16-09: giá phi lý, tiêu đề và mô tả quá dài bị từ chối rõ ràng.
+        for (String[] bodyAndCode : new String[][] {
+                {listingBody(999_999_999L, null, "Sách còn tốt"), "INVALID_PRICE"},
+                {listingBody(5_000_001L, null, "Sách còn tốt"), "INVALID_PRICE"},
+                {listingBody(100_000L, "x".repeat(201), "Sách còn tốt"), "TITLE_TOO_LONG"},
+                {listingBody(100_000L, null, "a".repeat(2_001)), "NOTE_TOO_LONG"}}) {
+            mvc.perform(post("/api/v1/listings").header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON).content(bodyAndCode[0]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value(bodyAndCode[1]));
+        }
+        // Đúng trần vẫn đăng được.
+        mvc.perform(post("/api/v1/listings").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(listingBody(5_000_000L, "x".repeat(200), "a".repeat(2_000))))
+                .andExpect(status().isCreated());
+    }
+
+    private String listingBody(long priceVnd, String title, String note) throws Exception {
+        return """
+                {"bookId":%d,"priceVnd":%d,"title":%s,"conditionGrade":"GOOD","note":%s,
+                 "conditionItems":[{"itemCode":"cover","valueCode":"good"},
+                   {"itemCode":"spine","valueCode":"good"},{"itemCode":"pages","valueCode":"clean"},
+                   {"itemCode":"handwriting","valueCode":"none"}]}
+                """.formatted(bookId(), priceVnd,
+                        title == null ? "null" : json.writeValueAsString(title),
+                        json.writeValueAsString(note));
+    }
+
+    @Test
     void updateDisplayNameOnlyOwnAndValidates() throws Exception {
         String tokenA = register("ten01@student.hcmue.edu.vn", "Tên Cũ A");
         String tokenB = register("ten02@student.hcmue.edu.vn", "Tên Cũ B");
