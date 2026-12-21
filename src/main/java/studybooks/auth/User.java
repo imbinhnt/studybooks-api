@@ -1,5 +1,6 @@
 package studybooks.auth;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -26,6 +27,10 @@ public class User {
     @Column(name = "display_name")
     private String displayName;
 
+    @JsonIgnore
+    @Column(name = "contact_text")
+    private String contactText;
+
     @ManyToOne
     @JoinColumn(name = "university_id")
     private University university;
@@ -49,6 +54,8 @@ public class User {
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public String getDisplayName() { return displayName; }
+    public String getContactText() { return contactText; }
+    public void setContactText(String contactText) { this.contactText = contactText; }
     public University getUniversity() { return university; }
     public boolean isEmailVerified() { return emailVerified; }
     public String getRole() { return role; }
