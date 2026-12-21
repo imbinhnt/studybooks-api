@@ -23,7 +23,7 @@ public class SearchService {
         this.courses = courses;
     }
 
-    public record SearchResult(List<SearchItem> items, int page, int size) {}
+    public record SearchResult(List<SearchItem> items, int page, int size, long total) {}
 
     public SearchResult search(String query, String university, String course, String grade, String type, String sort,
                                int page, int size) {
@@ -48,12 +48,13 @@ public class SearchService {
         String q = normalize(query);
         String universityCode = normalize(university);
         String courseCode = normalize(course);
-        List<SearchItem> items = repository.search(
+        SearchRepository.SearchPage found = repository.search(
                 q, universityCode, courseCode, normalize(grade), listingType, orderBy, safeSize, safePage * safeSize);
+        List<SearchItem> items = found.items();
         if (items.isEmpty() && safePage == 0 && (!q.isEmpty() || !courseCode.isEmpty())) {
             recordDemand(q, universityCode, courseCode);
         }
-        return new SearchResult(items, safePage, safeSize);
+        return new SearchResult(items, safePage, safeSize, found.total());
     }
 
     /** FR-SRCH-07: tim khong co ket qua ghi nhan nhu cau theo mon lam tin hieu tuyen nguon cung. */

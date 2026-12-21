@@ -29,6 +29,7 @@ public class SearchController {
         SearchService.SearchResult result = searchService.search(q, university, course, grade, type, sort, page, size);
         return Map.of(
                 "data", result.items(),
-                "meta", Map.of("page", result.page(), "size", result.size(), "returned", result.items().size()));
+                "meta", Map.of("page", result.page(), "size", result.size(), "returned", result.items().size(),
+                        "total", result.total()));
     }
 }

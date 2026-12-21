@@ -1,6 +1,7 @@
 package studybooks.search;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -15,10 +16,13 @@ public class SearchRepository {
         this.jdbc = jdbc;
     }
 
-    public List<SearchItem> search(String query, String university, String course, String grade, String type,
-                                   String orderBy, int limit, int offset) {
+    /** Một trang kết quả kèm tổng số tin khớp bộ lọc (trước khi cắt trang). */
+    public record SearchPage(List<SearchItem> items, long total) {}
+
+    public SearchPage search(String query, String university, String course, String grade, String type,
+                             String orderBy, int limit, int offset) {
         String sql = """
-                SELECT * FROM (
+                SELECT *, count(*) OVER () AS total_count FROM (
                     SELECT l.id AS listing_id, b.id AS book_id,
                            COALESCE(l.title, b.title) AS title,
                            COALESCE(l.author, b.author) AS author,
@@ -71,7 +75,10 @@ public class SearchRepository {
                 .addValue("type", type)
                 .addValue("size", limit)
                 .addValue("offset", offset);
-        return jdbc.query(sql, params, (rs, row) -> new SearchItem(
+        AtomicLong total = new AtomicLong();
+        List<SearchItem> items = jdbc.query(sql, params, (rs, row) -> {
+            total.set(rs.getLong("total_count"));
+            return new SearchItem(
                 rs.getLong("listing_id"), (Long) rs.getObject("book_id"), rs.getString("title"), rs.getString("author"),
                 (Integer) rs.getObject("edition_year"), rs.getString("course_code"), rs.getString("course_name"),
                 rs.getString("university_code"), rs.getString("university_name"),
@@ -79,6 +86,8 @@ public class SearchRepository {
                 rs.getString("originality"), rs.getString("match_reason"), rs.getLong("seller_id"), rs.getString("seller_name"),
                 rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString(),
                 (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count"),
-                (Integer) rs.getObject("course_typical_semester")));
+                (Integer) rs.getObject("course_typical_semester"));
+        });
+        return new SearchPage(items, total.get());
     }
 }

@@ -27,15 +27,15 @@ class SearchServiceTest {
         }
 
         @Override
-        public List<SearchItem> search(String query, String university, String course, String grade, String type,
-                                       String orderBy, int limit, int offset) {
+        public SearchPage search(String query, String university, String course, String grade, String type,
+                                 String orderBy, int limit, int offset) {
             this.query = query;
             this.university = university;
             this.course = course;
             this.orderBy = orderBy;
             this.limit = limit;
             this.offset = offset;
-            return result;
+            return new SearchPage(result, result.size());
         }
     }
 
