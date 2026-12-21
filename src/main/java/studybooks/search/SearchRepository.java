@@ -23,7 +23,7 @@ public class SearchRepository {
                            COALESCE(l.title, b.title) AS title,
                            COALESCE(l.author, b.author) AS author,
                            b.edition_year,
-                           c.code AS course_code, c.name AS course_name,
+                           c.code AS course_code, c.name AS course_name, c.typical_semester AS course_typical_semester,
                            uni.code AS university_code, uni.name AS university_name,
                            l.price_vnd, l.condition_grade, l.type, l.originality,
                            CASE
@@ -76,6 +76,7 @@ public class SearchRepository {
                 rs.getLong("price_vnd"), rs.getString("condition_grade"), rs.getString("type"),
                 rs.getString("originality"), rs.getString("match_reason"), rs.getString("seller_name"),
                 rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString(),
-                (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count")));
+                (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count"),
+                (Integer) rs.getObject("course_typical_semester")));
     }
 }
