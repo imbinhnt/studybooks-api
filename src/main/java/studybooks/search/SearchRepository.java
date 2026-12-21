@@ -34,6 +34,7 @@ public class SearchRepository {
                                ELSE 'COURSE'
                            END AS match_reason,
                            u.display_name AS seller_name, u.email_verified, l.created_at,
+                           rating.avg_stars AS seller_rating_average, rating.cnt AS seller_rating_count,
                            ROW_NUMBER() OVER (PARTITION BY l.id
                                ORDER BY (lower(c.code) = lower(:q)) DESC, c.code, c.id) AS rn
                     FROM listings l
@@ -43,6 +44,10 @@ public class SearchRepository {
                     JOIN faculties f ON f.id = c.faculty_id
                     JOIN universities uni ON uni.id = f.university_id
                     JOIN users u ON u.id = l.seller_id
+                    LEFT JOIN LATERAL (
+                        SELECT avg(stars)::float8 AS avg_stars, count(*) AS cnt
+                        FROM ratings WHERE ratee_id = u.id AND hidden_at IS NULL
+                    ) rating ON TRUE
                     WHERE l.status = 'AVAILABLE'
                       AND (:q = '' OR COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
@@ -70,6 +75,7 @@ public class SearchRepository {
                 rs.getString("university_code"), rs.getString("university_name"),
                 rs.getLong("price_vnd"), rs.getString("condition_grade"), rs.getString("type"),
                 rs.getString("originality"), rs.getString("match_reason"), rs.getString("seller_name"),
-                rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString()));
+                rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString(),
+                (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count")));
     }
 }

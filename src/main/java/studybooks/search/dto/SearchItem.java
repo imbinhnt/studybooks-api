@@ -4,4 +4,5 @@ public record SearchItem(Long listingId, Long bookId, String title, String autho
                          String courseCode, String courseName, String universityCode, String universityName,
                          long priceVnd, String conditionGrade,
                          String type, String originality, String matchReason,
-                         String sellerName, boolean sellerEmailVerified, String createdAt) {}
+                         String sellerName, boolean sellerEmailVerified, String createdAt,
+                         Double sellerRatingAverage, long sellerRatingCount) {}
