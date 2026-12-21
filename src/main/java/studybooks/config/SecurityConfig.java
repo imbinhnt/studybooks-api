@@ -38,7 +38,7 @@ public class SecurityConfig {
                         (authentication, context) -> new AuthorizationDecision(
                                 authentication.get().getPrincipal() instanceof Long id && users.existsByIdAndRole(id, "ADMIN"))))
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/faculties", "/api/v1/faculties/**", "/api/v1/stats", "/api/v1/courses/*", "/api/v1/courses/*/books", "/api/v1/courses/*/listings", "/api/v1/search").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/faculties", "/api/v1/faculties/**", "/api/v1/stats", "/api/v1/courses/*", "/api/v1/courses/*/books", "/api/v1/courses/*/listings", "/api/v1/universities/*/courses/*", "/api/v1/universities/*/courses/*/books", "/api/v1/universities/*/courses/*/listings", "/api/v1/search").permitAll()
                 .requestMatchers("/actuator/health").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {

@@ -53,7 +53,8 @@ public class CatalogService {
                 .map(f -> {
                     List<Course> cs = byFaculty.getOrDefault(f.getId(), List.of());
                     long active = cs.stream().mapToLong(c -> listingCounts.getOrDefault(c.getId(), 0L)).sum();
-                    return new FacultySummaryView(f.getCode(), f.getName(), f.getSlug(), cs.size(), active);
+                    return new FacultySummaryView(f.getCode(), f.getName(), f.getSlug(),
+                            f.getUniversity().getCode(), f.getUniversity().getName(), cs.size(), active);
                 })
                 .toList();
     }
@@ -96,17 +97,40 @@ public class CatalogService {
         return new StatsView(universities, faculties.count(), courses.count(), books.count());
     }
 
-    @Transactional(readOnly = true)
-    public CourseDetailView courseDetail(String courseCode) {
-        Course c = courses.findByCode(courseCode)
+    /** Học phần của đúng một trường; mã trường sai hoặc mã môn không có ở trường đó đều 404 rõ ràng. */
+    public Course resolveCourse(String universityCode, String courseCode) {
+        return courses.findByUniversityAndCode(universityCode, courseCode)
                 .orElseThrow(() -> new ApiException(org.springframework.http.HttpStatus.NOT_FOUND,
-                        "COURSE_NOT_FOUND", "Không tìm thấy môn học"));
+                        "COURSE_NOT_FOUND",
+                        "Không tìm thấy học phần " + courseCode + " tại trường " + universityCode.toUpperCase()));
+    }
+
+    @Transactional(readOnly = true)
+    public CourseDetailView courseDetail(String universityCode, String courseCode) {
+        Course c = resolveCourse(universityCode, courseCode);
         Map<Long, Long> bookCounts = courses.countBooksPerCourse().stream()
                 .collect(Collectors.toMap(r -> (Long) r[0], r -> (Long) r[1]));
         return new CourseDetailView(c.getCode(), c.getName(), c.getSlug(), c.getCredits(),
                 c.getTypicalSemester(), c.getCourseType(),
                 c.getFaculty().getCode(), c.getFaculty().getName(),
+                c.getFaculty().getUniversity().getCode(), c.getFaculty().getUniversity().getName(),
                 bookCounts.getOrDefault(c.getId(), 0L),
                 listingCounts().getOrDefault(c.getId(), 0L));
+    }
+
+    /** Đường cũ chỉ theo mã môn: trùng mã giữa các trường thì báo rõ, không trả bừa một trường. */
+    @Transactional(readOnly = true)
+    public CourseDetailView courseDetail(String courseCode) {
+        List<Course> matches = courses.findAllByCode(courseCode);
+        if (matches.isEmpty()) {
+            throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND,
+                    "COURSE_NOT_FOUND", "Không tìm thấy môn học");
+        }
+        if (matches.size() > 1) {
+            throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "AMBIGUOUS_COURSE_CODE",
+                    "Mã môn " + courseCode + " có ở nhiều trường; hãy mở trang học phần kèm mã trường");
+        }
+        Course only = matches.get(0);
+        return courseDetail(only.getFaculty().getUniversity().getCode(), only.getCode());
     }
 }
