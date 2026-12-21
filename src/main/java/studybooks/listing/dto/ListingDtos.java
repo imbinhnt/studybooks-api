@@ -39,4 +39,24 @@ public final class ListingDtos {
                               boolean acceptCash, boolean acceptTransfer, String campusArea,
                               String note, String status, String sellerName, boolean sellerEmailVerified,
                               List<String> courseCodes, List<ConditionItem> conditionItems, String createdAt) {}
+
+    /** Chủ tin công khai: không email, không liên hệ. Điểm null khi chưa có đánh giá. */
+    public record SellerSummary(Long id, String displayName, String universityCode, String universityName,
+                                Double ratingAverage, long ratingCount) {}
+
+    public record CourseSummary(String code, String name, Integer typicalSemester,
+                                String universityCode, String universityName) {}
+
+    public record ListingDetailView(Long id, String type, String title, String author, String isbn,
+                                    long priceVnd, String conditionGrade, String originality,
+                                    boolean acceptCash, boolean acceptTransfer, String campusArea,
+                                    String note, String status, List<CourseSummary> courses,
+                                    List<ConditionItem> conditionItems, SellerSummary seller,
+                                    String createdAt) {}
+
+    public record ListingCardView(Long id, String type, String title, String author, long priceVnd,
+                                  String conditionGrade, String originality, List<String> courseCodes,
+                                  String createdAt) {}
+
+    public record SellerProfileView(SellerSummary seller, List<ListingCardView> listings) {}
 }

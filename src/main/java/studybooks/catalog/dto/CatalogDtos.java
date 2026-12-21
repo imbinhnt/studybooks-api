@@ -15,9 +15,11 @@ public final class CatalogDtos {
     public record CourseDetailView(String code, String name, String slug, int credits,
                                    Integer typicalSemester, String courseType,
                                    String facultyCode, String facultyName,
+                                   String universityCode, String universityName,
                                    long bookCount, long listingCount) {}
 
     public record FacultySummaryView(String code, String name, String slug,
+                                     String universityCode, String universityName,
                                      long courseCount, long listingCount) {}
 
     public record StatsView(long universities, long faculties, long courses, long books) {}

@@ -29,13 +29,16 @@ import studybooks.listing.dto.ListingDtos.ListingView;
 public class ListingController {
 
     private final ListingService listingService;
+    private final PublicListingService publicListings;
     private final UserRepository users;
     private final CourseRepository courses;
     private final CourseBookRepository courseBooks;
 
-    public ListingController(ListingService listingService, UserRepository users,
+    public ListingController(ListingService listingService, PublicListingService publicListings,
+                             UserRepository users,
                              CourseRepository courses, CourseBookRepository courseBooks) {
         this.listingService = listingService;
+        this.publicListings = publicListings;
         this.users = users;
         this.courses = courses;
         this.courseBooks = courseBooks;
@@ -53,6 +56,16 @@ public class ListingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", view(listing, items)));
     }
 
+    @GetMapping("/listings/{id}")
+    public Map<String, Object> listingDetail(@PathVariable Long id) {
+        return Map.of("data", publicListings.detail(id));
+    }
+
+    @GetMapping("/users/{id}/profile")
+    public Map<String, Object> sellerProfile(@PathVariable Long id) {
+        return Map.of("data", publicListings.sellerProfile(id));
+    }
+
     @GetMapping("/me/listings")
     public Map<String, Object> myListings(Authentication authentication) {
         List<Listing> mine = listingService.myListings(currentUser(authentication));
@@ -66,10 +79,32 @@ public class ListingController {
 
     @GetMapping("/courses/{code}/books")
     public Map<String, Object> courseBooks(@PathVariable String code) {
-        Course course = courses.findByCode(code)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy môn học"));
-        List<BookView> books = courseBooks.findByCourse(course).stream().map(cb -> bookView(cb.getBook())).toList();
-        return Map.of("data", books);
+        List<Course> matches = courses.findAllByCode(code);
+        if (matches.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy môn học");
+        }
+        if (matches.size() > 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "AMBIGUOUS_COURSE_CODE",
+                    "Mã môn " + code + " có ở nhiều trường; hãy mở trang học phần kèm mã trường");
+        }
+        return Map.of("data", booksOf(matches.get(0)));
+    }
+
+    @GetMapping("/universities/{university}/courses/{code}/listings")
+    public Map<String, Object> courseListings(@PathVariable String university, @PathVariable String code) {
+        return Map.of("data", views(listingService.listingsForCourse(university, code)));
+    }
+
+    @GetMapping("/universities/{university}/courses/{code}/books")
+    public Map<String, Object> courseBooks(@PathVariable String university, @PathVariable String code) {
+        Course course = courses.findByUniversityAndCode(university, code)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND",
+                        "Không tìm thấy học phần " + code + " tại trường " + university.toUpperCase()));
+        return Map.of("data", booksOf(course));
+    }
+
+    private List<BookView> booksOf(Course course) {
+        return courseBooks.findByCourse(course).stream().map(cb -> bookView(cb.getBook())).toList();
     }
 
     private User currentUser(Authentication authentication) {

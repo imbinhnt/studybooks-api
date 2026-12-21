@@ -122,8 +122,25 @@ public class ListingService {
     }
 
     public List<Listing> listingsForCourse(String courseCode) {
-        Course course = courses.findByCode(courseCode)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy môn học"));
+        List<Course> matches = courses.findAllByCode(courseCode);
+        if (matches.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy môn học");
+        }
+        if (matches.size() > 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "AMBIGUOUS_COURSE_CODE",
+                    "Mã môn " + courseCode + " có ở nhiều trường; hãy mở trang học phần kèm mã trường");
+        }
+        return listingsForCourse(matches.get(0));
+    }
+
+    public List<Listing> listingsForCourse(String universityCode, String courseCode) {
+        Course course = courses.findByUniversityAndCode(universityCode, courseCode)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND",
+                        "Không tìm thấy học phần " + courseCode + " tại trường " + universityCode.toUpperCase()));
+        return listingsForCourse(course);
+    }
+
+    private List<Listing> listingsForCourse(Course course) {
         return listingCourses.findByCourse(course).stream()
                 .map(ListingCourse::getListing)
                 .filter(l -> "AVAILABLE".equals(l.getStatus()))

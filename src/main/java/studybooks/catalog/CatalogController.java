@@ -36,6 +36,11 @@ public class CatalogController {
         return Map.of("data", catalogService.courseDetail(code));
     }
 
+    @GetMapping("/universities/{university}/courses/{code}")
+    public Map<String, Object> courseDetail(@PathVariable String university, @PathVariable String code) {
+        return Map.of("data", catalogService.courseDetail(university, code));
+    }
+
     @GetMapping("/stats")
     public Map<String, Object> stats() {
         return Map.of("data", catalogService.stats());
