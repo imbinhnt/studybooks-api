@@ -30,6 +30,6 @@ public interface ListingRepository extends JpaRepository<Listing, Long> {
     @Query("UPDATE Listing l SET l.status = 'COMPLETED' WHERE l.id = :id AND l.status = 'IN_TRANSACTION'")
     int markCompleted(@Param("id") Long id);
 
-    @Query("SELECT cb.course.id, COUNT(l) FROM Listing l JOIN CourseBook cb ON cb.book = l.book WHERE l.status = 'AVAILABLE' GROUP BY cb.course.id")
+    @Query("SELECT lc.course.id, COUNT(l) FROM Listing l JOIN ListingCourse lc ON lc.listing = l WHERE l.status = 'AVAILABLE' GROUP BY lc.course.id")
     List<Object[]> countActivePerCourse();
 }
