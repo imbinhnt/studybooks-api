@@ -48,7 +48,7 @@ public class SearchRepository {
                         SELECT avg(stars)::float8 AS avg_stars, count(*) AS cnt
                         FROM ratings WHERE ratee_id = u.id AND hidden_at IS NULL
                     ) rating ON TRUE
-                    WHERE l.status = 'AVAILABLE'
+                    WHERE l.status = 'AVAILABLE' AND l.expires_at > now()
                       AND (:q = '' OR COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR c.name_unaccented LIKE '%' || lower(unaccent(:q)) || '%'
