@@ -129,19 +129,29 @@ public class OrderController {
         List<Order> sales = orderService.mySales(me);
         List<Order> all = new java.util.ArrayList<>(purchases);
         all.addAll(sales);
-        java.util.Set<String> open = java.util.Set.of("REQUESTED", "SUSPENDED", "ACCEPTED",
-                "AWAITING_PAYMENT", "BUYER_REPORTED_PAID", "SELLER_CONFIRMED_RECEIVED",
-                "AWAITING_HANDOVER");
+        java.util.Set<String> open = OPEN_ORDER_STATUSES;
         return Map.of("data", Map.of(
                 "openOrders", all.stream().filter(o -> open.contains(o.getStatus().name())).count(),
+                "openIncoming", sales.stream().filter(o -> open.contains(o.getStatus().name())).count(),
+                "openOutgoing", purchases.stream().filter(o -> open.contains(o.getStatus().name())).count(),
                 "completedOrders", all.stream().filter(o -> "COMPLETED".equals(o.getStatus().name())).count(),
                 "waitingSales", sales.stream().filter(o -> "REQUESTED".equals(o.getStatus().name())).count(),
                 "awaitingHandover", all.stream().filter(o -> "AWAITING_HANDOVER".equals(o.getStatus().name())).count(),
                 "disputed", all.stream().filter(o -> "DISPUTED".equals(o.getStatus().name())).count()));
     }
 
+    /** Nhom don dang xu ly: o tong quan va bo loc OPEN dung chung mot dinh nghia. */
+    static final java.util.Set<String> OPEN_ORDER_STATUSES = java.util.Set.of(
+            "REQUESTED", "SUSPENDED", "ACCEPTED", "AWAITING_PAYMENT",
+            "BUYER_REPORTED_PAID", "SELLER_CONFIRMED_RECEIVED", "AWAITING_HANDOVER",
+            "DISPUTED");
+
     private List<Order> filterByStatus(List<Order> orders, String status) {
         if (status == null || status.isBlank()) return orders;
+        if ("OPEN".equals(status)) {
+            return orders.stream()
+                    .filter(o -> OPEN_ORDER_STATUSES.contains(o.getStatus().name())).toList();
+        }
         return orders.stream().filter(o -> status.equals(o.getStatus().name())).toList();
     }
 
