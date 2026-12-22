@@ -1,0 +1,324 @@
+package studybooks.listing;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import studybooks.auth.User;
+import studybooks.common.ApiException;
+
+/**
+ * Tin tim sach (phia nhu cau, FR-SRCH-09): dang nhu cau theo mon, bang nhu cau
+ * an danh nguong toi thieu 3, khop va thong bao hai chieu chong trung.
+ * Khong lo danh tinh nguoi tim sach; lien he chi mo theo giao dich da duyet.
+ */
+@Service
+public class WantService {
+
+    public static final int DEMAND_THRESHOLD = 3;
+
+    public record WantView(long id, String universityCode, String courseCode, String courseName,
+                           String wantedType, Long maxPriceVnd, String minCondition, String note,
+                           String status, Instant expiresAt, long matchingListings) {}
+
+    public record DemandEntry(String universityCode, String courseCode, String courseName,
+                              long seekers) {}
+
+    public record MatchListing(long listingId, String title, String type, long priceVnd) {}
+
+    private final JdbcClient jdbc;
+
+    public WantService(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static String conditionRank(String grade) {
+        return switch (grade == null ? "" : grade) {
+            case "LIKE_NEW" -> "3";
+            case "GOOD" -> "2";
+            case "FAIR" -> "1";
+            default -> "0";
+        };
+    }
+
+    /** Dieu kien khop tin dang voi nhu cau w (alias w = book_wants, l = listings). */
+    private static final String MATCH_SQL = """
+             l.status = 'AVAILABLE' AND l.expires_at > now()
+            AND EXISTS (SELECT 1 FROM listing_courses lc
+                         WHERE lc.listing_id = l.id AND lc.course_id = w.course_id)
+            AND (w.wanted_type = 'ANY' OR l.type = w.wanted_type)
+            AND (w.max_price_vnd IS NULL OR l.type <> 'SELL' OR l.price_vnd <= w.max_price_vnd)
+            AND (w.min_condition IS NULL
+                 OR (CASE l.condition_grade WHEN 'LIKE_NEW' THEN 3 WHEN 'GOOD' THEN 2
+                          WHEN 'FAIR' THEN 1 ELSE 0 END)
+                    >= (CASE w.min_condition WHEN 'LIKE_NEW' THEN 3 WHEN 'GOOD' THEN 2
+                             WHEN 'FAIR' THEN 1 ELSE 0 END))
+            """;
+
+    @Transactional
+    public WantView create(User user, String universityCode, String courseCode, String wantedType,
+                           Long maxPriceVnd, String minCondition, String note) {
+        String type = wantedType == null || wantedType.isBlank() ? "ANY" : wantedType.trim().toUpperCase();
+        if (!List.of("ANY", "SELL", "EXCHANGE", "GIFT").contains(type)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_WANTED_TYPE",
+                    "Loại giao dịch mong muốn không hợp lệ");
+        }
+        if (minCondition != null && !minCondition.isBlank()
+                && !List.of("LIKE_NEW", "GOOD", "FAIR").contains(minCondition)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CONDITION",
+                    "Tình trạng sách tối thiểu không hợp lệ");
+        }
+        String cleanNote = note == null ? "" : note.trim();
+        if (cleanNote.length() > 500) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOTE_TOO_LONG",
+                    "Ghi chú tối đa 500 ký tự");
+        }
+        ContactFilter.requireNoContact(cleanNote);
+        Long courseId = resolveCourse(universityCode, courseCode);
+        expireStale();
+        Long existing = jdbc.sql("""
+                        SELECT id FROM book_wants
+                        WHERE user_id = ? AND course_id = ? AND wanted_type = ? AND status = 'OPEN'
+                        """).params(user.getId(), courseId, type)
+                .query(Long.class).optional().orElse(null);
+        if (existing != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "WANT_ALREADY_EXISTS",
+                    "Bạn đã có nhu cầu đang mở cho môn này. Nhu cầu cũ: #" + existing);
+        }
+        long wantId = jdbc.sql("""
+                        INSERT INTO book_wants(user_id, course_id, wanted_type, max_price_vnd,
+                                               min_condition, note)
+                        VALUES (?,?,?,?,?,?) RETURNING id
+                        """).params(user.getId(), courseId, type,
+                        "SELL".equals(type) || "ANY".equals(type) ? maxPriceVnd : null,
+                        minCondition == null || minCondition.isBlank() ? null : minCondition,
+                        cleanNote)
+                .query(Long.class).single();
+        notifyMatchingSellers(wantId, user.getId());
+        return view(wantId);
+    }
+
+    private Long resolveCourse(String universityCode, String courseCode) {
+        if (courseCode == null || courseCode.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "COURSE_REQUIRED",
+                    "Vui lòng chọn môn học");
+        }
+        List<Long> matches;
+        if (universityCode != null && !universityCode.isBlank()) {
+            matches = jdbc.sql("""
+                            SELECT c.id FROM courses c
+                            JOIN faculties f ON f.id = c.faculty_id
+                            JOIN universities u ON u.id = f.university_id
+                            WHERE upper(u.code) = upper(?) AND upper(c.code) = upper(?)
+                            """).params(universityCode.trim(), courseCode.trim())
+                    .query(Long.class).list();
+        } else {
+            matches = jdbc.sql("SELECT id FROM courses WHERE upper(code) = upper(?)")
+                    .param(courseCode.trim()).query(Long.class).list();
+        }
+        if (matches.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND",
+                    "Không tìm thấy môn học");
+        }
+        if (matches.size() > 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "AMBIGUOUS_COURSE_CODE",
+                    "Mã môn trùng giữa các trường, vui lòng chọn trường");
+        }
+        return matches.get(0);
+    }
+
+    @Transactional
+    public List<WantView> myWants(User user) {
+        expireStale();
+        return jdbc.sql(wantSelect() + " WHERE w.user_id = ? ORDER BY w.created_at DESC, w.id DESC")
+                .param(user.getId()).query(this::mapWant).list();
+    }
+
+    @Transactional
+    public WantView withdraw(User user, long wantId) {
+        int updated = jdbc.sql("""
+                        UPDATE book_wants SET status = 'WITHDRAWN', updated_at = now()
+                        WHERE id = ? AND user_id = ? AND status = 'OPEN'
+                        """).params(wantId, user.getId()).update();
+        if (updated == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "WANT_NOT_FOUND",
+                    "Không tìm thấy nhu cầu đang mở của bạn");
+        }
+        return view(wantId);
+    }
+
+    @Transactional
+    public WantView renew(User user, long wantId) {
+        int updated = jdbc.sql("""
+                        UPDATE book_wants SET status = 'OPEN',
+                               expires_at = now() + interval '30 days', updated_at = now()
+                        WHERE id = ? AND user_id = ? AND status IN ('OPEN','EXPIRED')
+                        """).params(wantId, user.getId()).update();
+        if (updated == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "WANT_NOT_FOUND",
+                    "Không tìm thấy nhu cầu của bạn");
+        }
+        return view(wantId);
+    }
+
+    public List<MatchListing> matches(User user, long wantId) {
+        Long owner = jdbc.sql("SELECT user_id FROM book_wants WHERE id = ?")
+                .param(wantId).query(Long.class).optional().orElse(null);
+        if (owner == null || !owner.equals(user.getId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "WANT_NOT_FOUND",
+                    "Không tìm thấy nhu cầu của bạn");
+        }
+        return jdbc.sql("""
+                        SELECT l.id, coalesce(l.title, '') AS title, l.type, l.price_vnd
+                        FROM book_wants w JOIN listings l ON """ + MATCH_SQL + """
+                        WHERE w.id = ? AND l.seller_id <> w.user_id
+                        ORDER BY l.created_at DESC LIMIT 20
+                        """).param(wantId)
+                .query((rs, row) -> new MatchListing(rs.getLong("id"), rs.getString("title"),
+                        rs.getString("type"), rs.getLong("price_vnd")))
+                .list();
+    }
+
+    /** Bang nhu cau an danh: chi mon dat nguong 3 nguoi khac nhau. */
+    @Transactional
+    public List<DemandEntry> demandBoard() {
+        expireStale();
+        return jdbc.sql("""
+                        SELECT u.code AS university_code, c.code AS course_code, c.name AS course_name,
+                               COUNT(DISTINCT w.user_id) AS seekers
+                        FROM book_wants w
+                        JOIN courses c ON c.id = w.course_id
+                        JOIN faculties f ON f.id = c.faculty_id
+                        JOIN universities u ON u.id = f.university_id
+                        WHERE w.status = 'OPEN' AND w.expires_at > now()
+                        GROUP BY u.code, c.code, c.name
+                        HAVING COUNT(DISTINCT w.user_id) >= ?
+                        ORDER BY seekers DESC, c.code
+                        """).param(DEMAND_THRESHOLD)
+                .query((rs, row) -> new DemandEntry(rs.getString("university_code"),
+                        rs.getString("course_code"), rs.getString("course_name"),
+                        rs.getLong("seekers")))
+                .list();
+    }
+
+    /** Tin moi hoac gia han: thong bao nguoi dang tim sach khop, moi cap mot lan. */
+    @Transactional
+    public void onListingAvailable(Long listingId) {
+        if (listingId == null) return;
+        expireStale();
+        List<Map<String, Object>> rows = jdbc.sql("""
+                        SELECT w.id AS want_id, w.user_id AS wanter_id, l.seller_id,
+                               c.code AS course_code
+                        FROM book_wants w
+                        JOIN listings l ON """ + MATCH_SQL + """
+                        JOIN courses c ON c.id = w.course_id
+                        WHERE l.id = ? AND w.status = 'OPEN' AND w.expires_at > now()
+                          AND w.user_id <> l.seller_id
+                        """).param(listingId)
+                .query((rs, row) -> Map.<String, Object>of(
+                        "want_id", rs.getLong("want_id"),
+                        "wanter_id", rs.getLong("wanter_id"),
+                        "course_code", rs.getString("course_code")))
+                .list();
+        for (Map<String, Object> row : rows) {
+            long wantId = ((Number) row.get("want_id")).longValue();
+            long wanterId = ((Number) row.get("wanter_id")).longValue();
+            int inserted = jdbc.sql("""
+                            INSERT INTO want_matches(want_id, listing_id, direction)
+                            VALUES (?, ?, 'WANTER') ON CONFLICT DO NOTHING
+                            """).params(wantId, listingId).update();
+            if (inserted > 0) {
+                jdbc.sql("""
+                                INSERT INTO notifications(recipient_id, type, order_id, listing_id, message)
+                                VALUES (?, 'WANT_MATCH', NULL, ?, ?)
+                                """).params(wanterId, listingId,
+                                "Có tin sách mới khớp nhu cầu môn " + row.get("course_code")
+                                        + " của bạn. Mở tin để đặt theo luồng giao dịch thường.")
+                        .update();
+            }
+        }
+    }
+
+    /** Nhu cau moi: thong bao chu tin khop, khong kem danh tinh nguoi tim. */
+    private void notifyMatchingSellers(long wantId, long wanterId) {
+        List<Map<String, Object>> rows = jdbc.sql("""
+                        SELECT l.id AS listing_id, l.seller_id, c.code AS course_code
+                        FROM book_wants w
+                        JOIN listings l ON """ + MATCH_SQL + """
+                        JOIN courses c ON c.id = w.course_id
+                        WHERE w.id = ? AND l.seller_id <> ?
+                        """).params(wantId, wanterId)
+                .query((rs, row) -> Map.<String, Object>of(
+                        "listing_id", rs.getLong("listing_id"),
+                        "seller_id", rs.getLong("seller_id"),
+                        "course_code", rs.getString("course_code")))
+                .list();
+        for (Map<String, Object> row : rows) {
+            long listingId = ((Number) row.get("listing_id")).longValue();
+            long sellerId = ((Number) row.get("seller_id")).longValue();
+            int inserted = jdbc.sql("""
+                            INSERT INTO want_matches(want_id, listing_id, direction)
+                            VALUES (?, ?, 'SELLER') ON CONFLICT DO NOTHING
+                            """).params(wantId, listingId).update();
+            if (inserted > 0) {
+                jdbc.sql("""
+                                INSERT INTO notifications(recipient_id, type, order_id, listing_id, message)
+                                VALUES (?, 'WANT_DEMAND', NULL, ?, ?)
+                                """).params(sellerId, listingId,
+                                "Có sinh viên đang tìm sách môn " + row.get("course_code")
+                                        + " khớp tin của bạn.")
+                        .update();
+            }
+        }
+    }
+
+    /** Don hoan tat dung mon: tu dong nhu cau cua hai phia cho mon do. */
+    @Transactional
+    public void onOrderCompleted(long orderId) {
+        jdbc.sql("""
+                        UPDATE book_wants w SET status = 'FULFILLED', updated_at = now()
+                        FROM orders o
+                        JOIN listing_courses lc ON lc.listing_id = o.listing_id
+                        WHERE o.id = ? AND w.course_id = lc.course_id AND w.status = 'OPEN'
+                          AND w.user_id IN (o.buyer_id, o.seller_id)
+                        """).param(orderId).update();
+    }
+
+    private void expireStale() {
+        jdbc.sql("""
+                        UPDATE book_wants SET status = 'EXPIRED', updated_at = now()
+                        WHERE status = 'OPEN' AND expires_at <= now()
+                        """).update();
+    }
+
+    private String wantSelect() {
+        return """
+                SELECT w.id, u.code AS university_code, c.code AS course_code,
+                       c.name AS course_name, w.wanted_type, w.max_price_vnd,
+                       w.min_condition, w.note, w.status, w.expires_at,
+                       (SELECT COUNT(*) FROM listings l WHERE """ + MATCH_SQL
+                + " AND l.seller_id <> w.user_id) AS matching_listings"
+                + " FROM book_wants w"
+                + " JOIN courses c ON c.id = w.course_id"
+                + " JOIN faculties f ON f.id = c.faculty_id"
+                + " JOIN universities u ON u.id = f.university_id";
+    }
+
+    private WantView view(long wantId) {
+        return jdbc.sql(wantSelect() + " WHERE w.id = ?").param(wantId)
+                .query(this::mapWant).single();
+    }
+
+    private WantView mapWant(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new WantView(rs.getLong("id"), rs.getString("university_code"),
+                rs.getString("course_code"), rs.getString("course_name"),
+                rs.getString("wanted_type"),
+                rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd"),
+                rs.getString("min_condition"), rs.getString("note"), rs.getString("status"),
+                rs.getTimestamp("expires_at").toInstant(), rs.getLong("matching_listings"));
+    }
+}

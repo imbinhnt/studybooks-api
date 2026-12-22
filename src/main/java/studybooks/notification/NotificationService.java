@@ -34,11 +34,12 @@ public class NotificationService {
 
     public List<NotificationView> list(long userId) {
         return jdbc.sql("""
-                SELECT n.id, n.type, n.order_id, o.listing_id,
-                       coalesce(l.title, b.title) AS title, n.message, n.is_read AS read, n.created_at
+                SELECT n.id, n.type, coalesce(n.order_id, 0) AS order_id,
+                       coalesce(n.listing_id, o.listing_id, 0) AS listing_id,
+                       coalesce(l.title, b.title, '') AS title, n.message, n.is_read AS read, n.created_at
                 FROM notifications n
-                JOIN orders o ON o.id = n.order_id
-                JOIN listings l ON l.id = o.listing_id
+                LEFT JOIN orders o ON o.id = n.order_id
+                LEFT JOIN listings l ON l.id = coalesce(n.listing_id, o.listing_id)
                 LEFT JOIN books b ON b.id = l.book_id
                 WHERE n.recipient_id = ?
                 ORDER BY n.created_at DESC, n.id DESC

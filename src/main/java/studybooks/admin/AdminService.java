@@ -31,10 +31,13 @@ public class AdminService {
 
     private final JdbcClient jdbc;
     private final AuditService audit;
+    private final studybooks.listing.WantService wants;
 
-    public AdminService(JdbcClient jdbc, AuditService audit) {
+    public AdminService(JdbcClient jdbc, AuditService audit,
+                        studybooks.listing.WantService wants) {
         this.jdbc = jdbc;
         this.audit = audit;
+        this.wants = wants;
     }
 
     public List<ListingView> listings(long actorId) {
@@ -254,6 +257,9 @@ public class AdminService {
                     .params(recipient, type, orderId,
                             message.length() > 500 ? message.substring(0, 500) : message)
                     .update();
+        }
+        if ("COMPLETED".equals(outcome)) {
+            wants.onOrderCompleted(orderId);
         }
         return new ResolveResult(orderId, outcome);
     }
