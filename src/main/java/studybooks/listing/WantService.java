@@ -119,6 +119,7 @@ public class WantService {
                         cleanNote, bookId, cleanBookTitle)
                 .query(Long.class).single();
         notifyMatchingSellers(wantId, user.getId());
+        notifyWanterOfExistingListings(wantId, user.getId());
         return view(wantId);
     }
 
@@ -314,6 +315,51 @@ public class WantService {
                                                 + "” bạn đang tìm cho môn " + row.get("course_code")
                                                 + ". Mở tin để đặt theo luồng giao dịch thường."
                                         : "Có tin sách cùng môn " + row.get("course_code")
+                                                + " khớp nhu cầu của bạn"
+                                                + (String.valueOf(row.get("wanted_book")).isEmpty()
+                                                        ? "" : " (khác sách chuẩn “"
+                                                                + row.get("wanted_book") + "” bạn đã chọn)")
+                                                + ". Mở tin để xem.")
+                        .update();
+            }
+        }
+    }
+
+    /** Nhu cau moi khop tin co san: nguoi tim nhan thong bao, moi cap mot lan. */
+    private void notifyWanterOfExistingListings(long wantId, long wanterId) {
+        List<Map<String, Object>> rows = jdbc.sql("""
+                        SELECT l.id AS listing_id, c.code AS course_code,
+                               (w.book_id IS NOT NULL AND l.book_id = w.book_id) AS exact_book,
+                               coalesce(b.title, w.book_title) AS wanted_book
+                        FROM book_wants w
+                        JOIN listings l ON """ + MATCH_SQL + """
+                        JOIN courses c ON c.id = w.course_id
+                        LEFT JOIN books b ON b.id = w.book_id
+                        WHERE w.id = ? AND l.seller_id <> ?
+                        """).params(wantId, wanterId)
+                .query((rs, row) -> Map.<String, Object>of(
+                        "listing_id", rs.getLong("listing_id"),
+                        "course_code", rs.getString("course_code"),
+                        "exact_book", rs.getBoolean("exact_book"),
+                        "wanted_book", rs.getString("wanted_book") == null
+                                ? "" : rs.getString("wanted_book")))
+                .list();
+        for (Map<String, Object> row : rows) {
+            long listingId = ((Number) row.get("listing_id")).longValue();
+            int inserted = jdbc.sql("""
+                            INSERT INTO want_matches(want_id, listing_id, direction)
+                            VALUES (?, ?, 'WANTER') ON CONFLICT DO NOTHING
+                            """).params(wantId, listingId).update();
+            if (inserted > 0) {
+                jdbc.sql("""
+                                INSERT INTO notifications(recipient_id, type, order_id, listing_id, message)
+                                VALUES (?, 'WANT_MATCH', NULL, ?, ?)
+                                """).params(wanterId, listingId,
+                                Boolean.TRUE.equals(row.get("exact_book"))
+                                        ? "Đã có sẵn tin đúng sách “" + row.get("wanted_book")
+                                                + "” bạn đang tìm cho môn " + row.get("course_code")
+                                                + ". Mở tin để đặt theo luồng giao dịch thường."
+                                        : "Đã có sẵn tin sách cùng môn " + row.get("course_code")
                                                 + " khớp nhu cầu của bạn"
                                                 + (String.valueOf(row.get("wanted_book")).isEmpty()
                                                         ? "" : " (khác sách chuẩn “"

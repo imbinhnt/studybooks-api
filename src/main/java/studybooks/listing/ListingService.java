@@ -122,8 +122,11 @@ public class ListingService {
         listing.setAcceptCash(req.acceptCash() == null || req.acceptCash());
         listing.setAcceptTransfer(req.acceptTransfer() != null && req.acceptTransfer());
         listing.setCampusArea(req.campusArea());
+        // Flush truoc khi truy van khop nhu cau bang JDBC: JPA save chua ghi xuong DB
+        // thi listing_courses chua thay duoc, thong bao nguoi tim sach bi mat.
         Listing saved = listings.save(listing);
         attached.forEach(c -> listingCourses.save(new ListingCourse(saved, c)));
+        listingCourses.flush();
         items.forEach(i -> conditionItems.save(new ListingConditionItem(saved, i.itemCode(), i.valueCode())));
         if (wants != null) wants.onListingAvailable(saved.getId());
         return saved;

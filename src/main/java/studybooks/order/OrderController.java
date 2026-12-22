@@ -118,7 +118,7 @@ public class OrderController {
                                        @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
                                        @org.springframework.web.bind.annotation.RequestParam(required = false) String status) {
         List<Order> all = filterByStatus(orderService.mySales(currentUser(authentication)), status);
-        return Map.of("data", views(studybooks.common.Paging.slice(all, page, size)),
+        return Map.of("data", views(studybooks.common.Paging.slice(all, page, size), true),
                 "meta", studybooks.common.Paging.meta(all.size(), page, size));
     }
 
@@ -162,10 +162,15 @@ public class OrderController {
     }
 
     private List<OrderView> views(List<Order> orderList) {
+        return views(orderList, false);
+    }
+
+    private List<OrderView> views(List<Order> orderList, boolean viewerIsSeller) {
         Map<Long, Handover> byOrderId = handovers
                 .findByOrder_IdIn(orderList.stream().map(Order::getId).toList()).stream()
                 .collect(Collectors.toMap(h -> h.getOrder().getId(), Function.identity()));
-        return orderList.stream().map(order -> view(order, byOrderId.get(order.getId()))).toList();
+        return orderList.stream()
+                .map(order -> view(order, byOrderId.get(order.getId()), viewerIsSeller)).toList();
     }
 
     private OrderView view(Order order) {
@@ -173,10 +178,21 @@ public class OrderController {
     }
 
     private OrderView view(Order order, Handover handover) {
+        return view(order, handover, false);
+    }
+
+    private OrderView view(Order order, Handover handover, boolean viewerIsSeller) {
+        // De xuat tin tim sach chua duyet: chu tin chi thay nhu cau an danh,
+        // danh tinh nguoi tim chi mo sau khi nguoi tim duyet de xuat.
+        boolean maskBuyer = viewerIsSeller && order.isProposal()
+                && ("REQUESTED".equals(order.getStatus().name())
+                        || "SUSPENDED".equals(order.getStatus().name()));
         return new OrderView(order.getId(), order.getListing().getId(), order.getListing().getTitle(),
                 order.getListing().getType(), order.getPriceVnd(), order.getTopUpVnd(),
                 order.getPaymentMethod() != null ? order.getPaymentMethod().name() : null,
-                order.getStatus().name(), order.getBuyer().getDisplayName(),
+                order.getStatus().name(),
+                maskBuyer ? "Sinh viên đang tìm sách (ẩn danh tới khi duyệt)"
+                        : order.getBuyer().getDisplayName(),
                 order.getSeller().getDisplayName(), order.getExpiresAt().toString(),
                 order.getCreatedAt().toString(),
                 handover != null && handover.getRequesterConfirmedAt() != null,
