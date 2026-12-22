@@ -193,6 +193,16 @@ public class OrderService {
     public Order cancel(User user, Long orderId, String reason) {
         Order order = requireOrder(orderId);
         requireParticipant(order, user);
+        // Mot phia da xac nhan ban giao thi khong huy don phuong duoc nua:
+        // phia con lai xac nhan de hoan tat, hoac bao van de vao tranh chap.
+        Long confirmed = jdbc.sql("SELECT COUNT(*) FROM handovers WHERE order_id = ? "
+                        + "AND (requester_confirmed_at IS NOT NULL OR seller_confirmed_at IS NOT NULL)")
+                .param(orderId).query(Long.class).single();
+        if (confirmed > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION",
+                    "Đã có một phía xác nhận bàn giao nên không thể hủy đơn. "
+                            + "Phía còn lại hãy xác nhận để hoàn tất, hoặc báo vấn đề nếu có tranh chấp.");
+        }
         boolean held = order.getStatus().holdsListing();
         transition(order, OrderStatus.CANCELLED, user, reason);
         order.setCancelReason(reason);

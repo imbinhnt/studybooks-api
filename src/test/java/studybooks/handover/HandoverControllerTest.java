@@ -131,4 +131,43 @@ class HandoverControllerTest {
                         .header("Authorization", "Bearer " + outsider))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void cancelBlockedAfterOneSideConfirmsHandover() throws Exception {
+        String seller = register("hand-seller-4@student.hcmue.edu.vn");
+        String buyer = register("hand-buyer-4@student.hcmue.edu.vn");
+        // Chua phia nao xac nhan ban giao thi huy binh thuong.
+        long cancellable = confirmedOrder(seller, buyer);
+        String cancelled = mockMvc.perform(post("/api/v1/orders/" + cancellable + "/cancel")
+                        .header("Authorization", "Bearer " + buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Doi y\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andReturn().getResponse().getContentAsString();
+        // Rut tin vua mo lai de khong lam ban ket qua tim kiem cua test khac.
+        long reopenedListing = objectMapper.readTree(cancelled).path("data").path("listingId").asLong();
+        mockMvc.perform(post("/api/v1/me/listings/" + reopenedListing + "/withdraw")
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk());
+        // Mot phia da xac nhan thi ca hai phia deu khong huy don phuong duoc.
+        long orderId = confirmedOrder(seller, buyer);
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/cancel")
+                        .header("Authorization", "Bearer " + buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Huy sau xac nhan\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION"));
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/cancel")
+                        .header("Authorization", "Bearer " + seller)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Huy sau xac nhan\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION"));
+        // Phia con lai xac nhan thi don van hoan tat du hai xac nhan.
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderStatus").value("COMPLETED"));
+    }
 }
