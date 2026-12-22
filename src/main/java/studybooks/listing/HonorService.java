@@ -122,6 +122,7 @@ public class HonorService {
                           AND u.display_name NOT ILIKE '%kiểm thử%'
                           AND u.email NOT ILIKE '%qa16%'
                           AND u.email NOT ILIKE '%test%'
+                          AND u.display_name NOT ILIKE 'Seller%'
                         """)
                 .param("cap", PARTNER_CAP)
                 .query((rs, row) -> {
