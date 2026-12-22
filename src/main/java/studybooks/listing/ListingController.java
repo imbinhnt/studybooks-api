@@ -22,6 +22,7 @@ import studybooks.catalog.repository.CourseRepository;
 import studybooks.common.ApiException;
 import studybooks.listing.dto.ListingDtos.BookView;
 import studybooks.listing.dto.ListingDtos.ConditionItem;
+import studybooks.listing.dto.ListingDtos.ImageView;
 import studybooks.listing.dto.ListingDtos.CreateListingRequest;
 import studybooks.listing.dto.ListingDtos.ListingView;
 import studybooks.listing.dto.ListingDtos.UpdateListingRequest;
@@ -35,15 +36,18 @@ public class ListingController {
     private final UserRepository users;
     private final CourseRepository courses;
     private final CourseBookRepository courseBooks;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     public ListingController(ListingService listingService, PublicListingService publicListings,
                              UserRepository users,
-                             CourseRepository courses, CourseBookRepository courseBooks) {
+                             CourseRepository courses, CourseBookRepository courseBooks,
+                             org.springframework.jdbc.core.simple.JdbcClient jdbc) {
         this.listingService = listingService;
         this.publicListings = publicListings;
         this.users = users;
         this.courses = courses;
         this.courseBooks = courseBooks;
+        this.jdbc = jdbc;
     }
 
 
@@ -153,7 +157,17 @@ public class ListingController {
                 listing.isAcceptCash(), listing.isAcceptTransfer(), listing.getCampusArea(),
                 listing.getNote(), listing.getStatus(),
                 listing.getSeller().getDisplayName(), listing.getSeller().isEmailVerified(),
-                courseCodes, items, listing.getCreatedAt().toString(), listing.getExpiresAt().toString());
+                courseCodes, items, listing.getCreatedAt().toString(), listing.getExpiresAt().toString(),
+                imagesOf(listing.getId()));
+    }
+
+    private List<ImageView> imagesOf(Long listingId) {
+        return jdbc.sql("SELECT id, path, sort_order, is_illustration FROM listing_images "
+                        + "WHERE listing_id = ? ORDER BY sort_order, id")
+                .param(listingId)
+                .query((rs, row) -> new ImageView(rs.getLong(1),
+                        "/api/v1/images/listings/" + rs.getString(2), rs.getInt(3), rs.getBoolean(4)))
+                .list();
     }
 
     private BookView bookView(Book book) {
