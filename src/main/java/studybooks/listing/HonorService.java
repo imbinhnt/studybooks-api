@@ -32,7 +32,8 @@ public class HonorService {
 
     public record HonorEntry(long userId, String displayName, String facultyName,
                              long cappedCompleted, long completed, Double ratingAverage,
-                             long ratingCount, Double completionRate, long cappedGifts) {}
+                             long ratingCount, Double completionRate, long cappedGifts,
+                             boolean trusted) {}
 
     public record HonorBoard(Criteria criteria, List<String> faculties,
                              List<HonorEntry> trusted, List<HonorEntry> givers) {}
@@ -133,7 +134,7 @@ public class HonorService {
                                     rs.getObject("rating_avg") == null ? null : rs.getDouble("rating_avg"),
                                     rs.getLong("rating_count"),
                                     accepted > 0 ? (double) completed / accepted : null,
-                                    rs.getLong("capped_gifts")),
+                                    rs.getLong("capped_gifts"), false),
                             rs.getLong("capped_completed"),
                             rs.getLong("open_disputes")};
                 }).list().stream()
@@ -141,24 +142,33 @@ public class HonorService {
                         || faculty.equals(((HonorEntry) pair[0]).facultyName()))
                 .toList();
 
+        // Bang top 10: moi thanh vien tu 1 giao dich hoan tat, xep theo so da gioi han
+        // theo doi tac, hoa theo sao roi ti le hoan tat; huy hieu chi hien o nguoi dat.
         List<HonorEntry> trusted = entries.stream()
-                .filter(pair -> {
+                .map(pair -> {
                     HonorEntry e = (HonorEntry) pair[0];
-                    return e.cappedCompleted() >= MIN_CAPPED_COMPLETED
+                    boolean badge = e.cappedCompleted() >= MIN_CAPPED_COMPLETED
                             && e.ratingAverage() != null && e.ratingAverage() >= MIN_RATING_AVERAGE
                             && e.ratingCount() >= MIN_RATINGS
                             && e.completionRate() != null && e.completionRate() >= MIN_COMPLETION_RATE
                             && (Long) pair[2] == 0;
+                    return new HonorEntry(e.userId(), e.displayName(), e.facultyName(),
+                            e.cappedCompleted(), e.completed(), e.ratingAverage(),
+                            e.ratingCount(), e.completionRate(), e.cappedGifts(), badge);
                 })
-                .map(pair -> (HonorEntry) pair[0])
+                .filter(e -> e.cappedCompleted() >= 1)
                 .sorted((a, b) -> {
                     int byCapped = Long.compare(b.cappedCompleted(), a.cappedCompleted());
                     if (byCapped != 0) return byCapped;
-                    return Double.compare(
+                    int byRating = Double.compare(
                             b.ratingAverage() == null ? 0 : b.ratingAverage(),
                             a.ratingAverage() == null ? 0 : a.ratingAverage());
+                    if (byRating != 0) return byRating;
+                    return Double.compare(
+                            b.completionRate() == null ? 0 : b.completionRate(),
+                            a.completionRate() == null ? 0 : a.completionRate());
                 })
-                .limit(20)
+                .limit(10)
                 .toList();
         List<HonorEntry> givers = entries.stream()
                 .map(pair -> (HonorEntry) pair[0])
