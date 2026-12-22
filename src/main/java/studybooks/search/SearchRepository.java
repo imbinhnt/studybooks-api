@@ -39,7 +39,7 @@ public class SearchRepository {
                            END AS match_reason,
                            u.id AS seller_id, u.display_name AS seller_name, u.email_verified, l.created_at,
                            rating.avg_stars AS seller_rating_average, rating.cnt AS seller_rating_count,
-                           cover.path AS cover_path, cover.is_illustration AS cover_illustration,
+                           cover.path AS cover_path, cover.is_illustration AS cover_illustration, trust.trusted AS seller_trusted,
                            ROW_NUMBER() OVER (PARTITION BY l.id
                                ORDER BY (lower(c.code) = lower(:q)) DESC, c.code, c.id) AS rn
                     FROM listings l
@@ -57,6 +57,24 @@ public class SearchRepository {
                         SELECT path, is_illustration FROM listing_images
                         WHERE listing_id = l.id ORDER BY sort_order, id LIMIT 1
                     ) cover ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT (
+                          (SELECT COALESCE(SUM(LEAST(cnt, 2)), 0) FROM (
+                             SELECT COUNT(*) AS cnt FROM orders o
+                             WHERE o.status = 'COMPLETED'
+                               AND (o.buyer_id = u.id OR o.seller_id = u.id)
+                             GROUP BY CASE WHEN o.buyer_id = u.id THEN o.seller_id ELSE o.buyer_id END) t) >= 5
+                          AND rating.cnt >= 3 AND rating.avg_stars >= 4.5
+                          AND (SELECT COUNT(*) FILTER (WHERE status NOT IN ('REQUESTED','SUSPENDED','REJECTED'))
+                                 FROM orders o WHERE o.buyer_id = u.id OR o.seller_id = u.id) > 0
+                          AND (SELECT COUNT(*) FILTER (WHERE status = 'COMPLETED')
+                                 FROM orders o WHERE o.buyer_id = u.id OR o.seller_id = u.id)::float8
+                              / (SELECT COUNT(*) FILTER (WHERE status NOT IN ('REQUESTED','SUSPENDED','REJECTED'))
+                                   FROM orders o WHERE o.buyer_id = u.id OR o.seller_id = u.id) >= 0.70
+                          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.status = 'DISPUTED'
+                                            AND (o.buyer_id = u.id OR o.seller_id = u.id))
+                        ) AS trusted
+                    ) trust ON TRUE
                     WHERE l.status = 'AVAILABLE' AND l.expires_at > now()
                       AND (:q = '' OR COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
@@ -93,7 +111,7 @@ public class SearchRepository {
                 (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count"),
                 (Integer) rs.getObject("course_typical_semester"),
                 rs.getString("cover_path") == null ? null : "/api/v1/images/listings/" + rs.getString("cover_path"),
-                rs.getBoolean("cover_illustration"));
+                rs.getBoolean("cover_illustration"), rs.getBoolean("seller_trusted"));
         });
         return new SearchPage(items, total.get());
     }

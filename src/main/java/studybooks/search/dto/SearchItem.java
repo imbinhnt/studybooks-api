@@ -6,4 +6,4 @@ public record SearchItem(Long listingId, Long bookId, String title, String autho
                          String type, String originality, String matchReason,
                          Long sellerId, String sellerName, boolean sellerEmailVerified, String createdAt,
                          Double sellerRatingAverage, long sellerRatingCount, Integer courseTypicalSemester,
-                         String coverImageUrl, boolean coverIsIllustration) {}
+                         String coverImageUrl, boolean coverIsIllustration, boolean sellerTrusted) {}

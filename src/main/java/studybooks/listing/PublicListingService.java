@@ -32,16 +32,18 @@ public class PublicListingService {
     private final ListingCourseRepository listingCourses;
     private final UserRepository users;
     private final JdbcClient jdbc;
+    private final HonorService honor;
 
     public PublicListingService(ListingRepository listings,
                                 ListingConditionItemRepository conditionItems,
                                 ListingCourseRepository listingCourses,
-                                UserRepository users, JdbcClient jdbc) {
+                                UserRepository users, JdbcClient jdbc, HonorService honor) {
         this.listings = listings;
         this.conditionItems = conditionItems;
         this.listingCourses = listingCourses;
         this.users = users;
         this.jdbc = jdbc;
+        this.honor = honor;
     }
 
     @Transactional(readOnly = true)
@@ -186,7 +188,7 @@ public class PublicListingService {
         return new SellerSummary(seller.getId(), seller.getDisplayName(),
                 seller.getUniversity() != null ? seller.getUniversity().getCode() : null,
                 seller.getUniversity() != null ? seller.getUniversity().getName() : null,
-                count > 0 ? average : null, count);
+                count > 0 ? average : null, count, honor.isTrusted(seller.getId()));
     }
 
     private CourseSummary courseSummary(Course course) {

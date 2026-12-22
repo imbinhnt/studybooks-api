@@ -65,7 +65,7 @@ class SearchServiceTest {
         FakeSearchRepository repository = new FakeSearchRepository();
         repository.result = List.of(new SearchItem(1L, 2L, "Sách", "Tác giả", 2021, "COMP1015",
                 "Mạng máy tính", "HCMUE", "Trường Đại học Sư phạm TP.HCM", 100000, "GOOD",
-                "SELL", "ORIGINAL", "TITLE", 1L, "Người bán", true, "2026-12-11T00:00:00Z", null, 0, 3, null, false));
+                "SELL", "ORIGINAL", "TITLE", 1L, "Người bán", true, "2026-12-11T00:00:00Z", null, 0, 3, null, false, false));
         SearchService service = serviceWith(repository);
         SearchService.SearchResult result = service.search("", "", "", "", "", "drop_table", 0, 20);
         assertEquals(1, result.items().size());
