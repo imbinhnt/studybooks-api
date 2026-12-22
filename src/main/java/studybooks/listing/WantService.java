@@ -23,10 +23,11 @@ public class WantService {
 
     public record WantView(long id, String universityCode, String courseCode, String courseName,
                            String wantedType, Long maxPriceVnd, String minCondition, String note,
-                           String status, Instant expiresAt, long matchingListings) {}
+                           String status, Instant expiresAt, long matchingListings,
+                           Long bookId, String bookTitle) {}
 
     public record DemandEntry(String universityCode, String courseCode, String courseName,
-                              long seekers) {}
+                              long seekers, String topBookTitle, long topBookSeekers) {}
 
     public record MatchListing(long listingId, String title, String type, long priceVnd) {}
 
@@ -61,7 +62,8 @@ public class WantService {
 
     @Transactional
     public WantView create(User user, String universityCode, String courseCode, String wantedType,
-                           Long maxPriceVnd, String minCondition, String note) {
+                           Long maxPriceVnd, String minCondition, String note,
+                           Long bookId, String bookTitle) {
         String type = wantedType == null || wantedType.isBlank() ? "ANY" : wantedType.trim().toUpperCase();
         if (!List.of("ANY", "SELL", "EXCHANGE", "GIFT").contains(type)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_WANTED_TYPE",
@@ -79,6 +81,24 @@ public class WantService {
         }
         ContactFilter.requireNoContact(cleanNote);
         Long courseId = resolveCourse(universityCode, courseCode);
+        String cleanBookTitle = bookTitle == null ? null : bookTitle.trim();
+        if (cleanBookTitle != null && cleanBookTitle.isEmpty()) cleanBookTitle = null;
+        if (cleanBookTitle != null && cleanBookTitle.length() > 400) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "BOOK_TITLE_TOO_LONG",
+                    "Tên sách tối đa 400 ký tự");
+        }
+        if (cleanBookTitle != null) ContactFilter.requireNoContact(cleanBookTitle);
+        if (bookId != null) {
+            boolean inCourse = Boolean.TRUE.equals(jdbc.sql("""
+                            SELECT EXISTS (SELECT 1 FROM course_books
+                                            WHERE course_id = ? AND book_id = ?)
+                            """).params(courseId, bookId).query(Boolean.class).single());
+            if (!inCourse) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "BOOK_NOT_IN_COURSE",
+                        "Sách chuẩn đã chọn không thuộc môn học này");
+            }
+            cleanBookTitle = null;
+        }
         expireStale();
         Long existing = jdbc.sql("""
                         SELECT id FROM book_wants
@@ -91,12 +111,12 @@ public class WantService {
         }
         long wantId = jdbc.sql("""
                         INSERT INTO book_wants(user_id, course_id, wanted_type, max_price_vnd,
-                                               min_condition, note)
-                        VALUES (?,?,?,?,?,?) RETURNING id
+                                               min_condition, note, book_id, book_title)
+                        VALUES (?,?,?,?,?,?,?,?) RETURNING id
                         """).params(user.getId(), courseId, type,
                         "SELL".equals(type) || "ANY".equals(type) ? maxPriceVnd : null,
                         minCondition == null || minCondition.isBlank() ? null : minCondition,
-                        cleanNote)
+                        cleanNote, bookId, cleanBookTitle)
                 .query(Long.class).single();
         notifyMatchingSellers(wantId, user.getId());
         return view(wantId);
@@ -184,16 +204,18 @@ public class WantService {
     }
 
     public record WantMatch(long wantId, String courseCode, String wantedType,
-                            Long maxPriceVnd) {}
+                            Long maxPriceVnd, String bookTitle) {}
 
     /** Nhu cau dang mo khop mot tin cua chu tin, an danh nguoi tim. */
     public List<WantMatch> wantsForListing(User owner, long listingId) {
         expireStale();
         return jdbc.sql("""
-                        SELECT w.id, c.code AS course_code, w.wanted_type, w.max_price_vnd
+                        SELECT w.id, c.code AS course_code, w.wanted_type, w.max_price_vnd,
+                               coalesce(b.title, w.book_title) AS book_title
                         FROM book_wants w
                         JOIN listings l ON """ + MATCH_SQL + """
                         JOIN courses c ON c.id = w.course_id
+                        LEFT JOIN books b ON b.id = w.book_id
                         WHERE l.id = ? AND l.seller_id = ? AND w.status = 'OPEN'
                           AND w.expires_at > now() AND w.user_id <> l.seller_id
                           AND NOT EXISTS (SELECT 1 FROM orders o
@@ -207,7 +229,8 @@ public class WantService {
                         """).params(listingId, owner.getId())
                 .query((rs, row) -> new WantMatch(rs.getLong("id"), rs.getString("course_code"),
                         rs.getString("wanted_type"),
-                        rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd")))
+                        rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd"),
+                        rs.getString("book_title")))
                 .list();
     }
 
@@ -217,19 +240,35 @@ public class WantService {
         expireStale();
         return jdbc.sql("""
                         SELECT u.code AS university_code, c.code AS course_code, c.name AS course_name,
-                               COUNT(DISTINCT w.user_id) AS seekers
+                               COUNT(DISTINCT w.user_id) AS seekers,
+                               (SELECT coalesce(b2.title, w2.book_title)
+                                  FROM book_wants w2 LEFT JOIN books b2 ON b2.id = w2.book_id
+                                 WHERE w2.course_id = c.id AND w2.status = 'OPEN'
+                                   AND w2.expires_at > now()
+                                   AND coalesce(b2.title, w2.book_title) IS NOT NULL
+                                 GROUP BY coalesce(b2.title, w2.book_title)
+                                 ORDER BY COUNT(DISTINCT w2.user_id) DESC LIMIT 1) AS top_book_title,
+                               (SELECT COALESCE(MAX(cnt), 0) FROM (
+                                  SELECT COUNT(DISTINCT w3.user_id) AS cnt
+                                    FROM book_wants w3
+                                   WHERE w3.course_id = c.id AND w3.status = 'OPEN'
+                                     AND w3.expires_at > now()
+                                     AND (w3.book_id IS NOT NULL OR w3.book_title IS NOT NULL)
+                                   GROUP BY coalesce(w3.book_id::text, w3.book_title)) t)
+                                 AS top_book_seekers
                         FROM book_wants w
                         JOIN courses c ON c.id = w.course_id
                         JOIN faculties f ON f.id = c.faculty_id
                         JOIN universities u ON u.id = f.university_id
                         WHERE w.status = 'OPEN' AND w.expires_at > now()
-                        GROUP BY u.code, c.code, c.name
+                        GROUP BY u.code, c.code, c.name, c.id
                         HAVING COUNT(DISTINCT w.user_id) >= ?
                         ORDER BY seekers DESC, c.code
                         """).param(DEMAND_THRESHOLD)
                 .query((rs, row) -> new DemandEntry(rs.getString("university_code"),
                         rs.getString("course_code"), rs.getString("course_name"),
-                        rs.getLong("seekers")))
+                        rs.getLong("seekers"), rs.getString("top_book_title"),
+                        rs.getLong("top_book_seekers")))
                 .list();
     }
 
@@ -240,17 +279,23 @@ public class WantService {
         expireStale();
         List<Map<String, Object>> rows = jdbc.sql("""
                         SELECT w.id AS want_id, w.user_id AS wanter_id, l.seller_id,
-                               c.code AS course_code
+                               c.code AS course_code,
+                               (w.book_id IS NOT NULL AND l.book_id = w.book_id) AS exact_book,
+                               coalesce(b.title, w.book_title) AS wanted_book
                         FROM book_wants w
                         JOIN listings l ON """ + MATCH_SQL + """
                         JOIN courses c ON c.id = w.course_id
+                        LEFT JOIN books b ON b.id = w.book_id
                         WHERE l.id = ? AND w.status = 'OPEN' AND w.expires_at > now()
                           AND w.user_id <> l.seller_id
                         """).param(listingId)
                 .query((rs, row) -> Map.<String, Object>of(
                         "want_id", rs.getLong("want_id"),
                         "wanter_id", rs.getLong("wanter_id"),
-                        "course_code", rs.getString("course_code")))
+                        "course_code", rs.getString("course_code"),
+                        "exact_book", rs.getBoolean("exact_book"),
+                        "wanted_book", rs.getString("wanted_book") == null
+                                ? "" : rs.getString("wanted_book")))
                 .list();
         for (Map<String, Object> row : rows) {
             long wantId = ((Number) row.get("want_id")).longValue();
@@ -264,8 +309,16 @@ public class WantService {
                                 INSERT INTO notifications(recipient_id, type, order_id, listing_id, message)
                                 VALUES (?, 'WANT_MATCH', NULL, ?, ?)
                                 """).params(wanterId, listingId,
-                                "Có tin sách mới khớp nhu cầu môn " + row.get("course_code")
-                                        + " của bạn. Mở tin để đặt theo luồng giao dịch thường.")
+                                Boolean.TRUE.equals(row.get("exact_book"))
+                                        ? "Có tin đúng sách “" + row.get("wanted_book")
+                                                + "” bạn đang tìm cho môn " + row.get("course_code")
+                                                + ". Mở tin để đặt theo luồng giao dịch thường."
+                                        : "Có tin sách cùng môn " + row.get("course_code")
+                                                + " khớp nhu cầu của bạn"
+                                                + (String.valueOf(row.get("wanted_book")).isEmpty()
+                                                        ? "" : " (khác sách chuẩn “"
+                                                                + row.get("wanted_book") + "” bạn đã chọn)")
+                                                + ". Mở tin để xem.")
                         .update();
             }
         }
@@ -328,12 +381,14 @@ public class WantService {
                 SELECT w.id, u.code AS university_code, c.code AS course_code,
                        c.name AS course_name, w.wanted_type, w.max_price_vnd,
                        w.min_condition, w.note, w.status, w.expires_at,
+                       w.book_id, coalesce(b.title, w.book_title) AS book_title,
                        (SELECT COUNT(*) FROM listings l WHERE """ + MATCH_SQL
                 + " AND l.seller_id <> w.user_id) AS matching_listings"
                 + " FROM book_wants w"
                 + " JOIN courses c ON c.id = w.course_id"
                 + " JOIN faculties f ON f.id = c.faculty_id"
-                + " JOIN universities u ON u.id = f.university_id";
+                + " JOIN universities u ON u.id = f.university_id"
+                + " LEFT JOIN books b ON b.id = w.book_id";
     }
 
     private WantView view(long wantId) {
@@ -347,6 +402,8 @@ public class WantService {
                 rs.getString("wanted_type"),
                 rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd"),
                 rs.getString("min_condition"), rs.getString("note"), rs.getString("status"),
-                rs.getTimestamp("expires_at").toInstant(), rs.getLong("matching_listings"));
+                rs.getTimestamp("expires_at").toInstant(), rs.getLong("matching_listings"),
+                rs.getObject("book_id") == null ? null : rs.getLong("book_id"),
+                rs.getString("book_title"));
     }
 }

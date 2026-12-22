@@ -19,7 +19,8 @@ import studybooks.common.ApiException;
 public class WantController {
 
     public record CreateWantRequest(String universityCode, String courseCode, String wantedType,
-                                    Long maxPriceVnd, String minCondition, String note) {}
+                                    Long maxPriceVnd, String minCondition, String note,
+                                    Long bookId, String bookTitle) {}
 
     private final WantService wants;
     private final UserRepository users;
@@ -40,7 +41,7 @@ public class WantController {
                                       @RequestBody CreateWantRequest req) {
         var want = wants.create(currentUser(authentication), req.universityCode(),
                 req.courseCode(), req.wantedType(), req.maxPriceVnd(), req.minCondition(),
-                req.note());
+                req.note(), req.bookId(), req.bookTitle());
         return Map.of("data", want, "matches",
                 wants.matches(currentUser(authentication), want.id()));
     }
