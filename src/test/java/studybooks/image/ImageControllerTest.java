@@ -197,4 +197,19 @@ class ImageControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("TOO_MANY_IMAGES"));
     }
+
+    @Test
+    void oversizedImageReturns413Not401() throws Exception {
+        String seller = register("img-big@student.hcmue.edu.vn");
+        String buyer = register("img-big-buyer@student.hcmue.edu.vn");
+        long[] ids = listingAndOrder(seller, buyer, false);
+        byte[] big = new byte[6 * 1024 * 1024];
+        System.arraycopy(png("big.png").getBytes(), 0, big, 0, png("big.png").getBytes().length);
+        MockMultipartFile bigFile = new MockMultipartFile("files", "big.png", "image/png", big);
+        mvc.perform(multipart("/api/v1/me/listings/" + ids[0] + "/images")
+                        .file(bigFile)
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.error.code").value("FILE_TOO_LARGE"));
+    }
 }

@@ -36,7 +36,7 @@ public class ImageStorageService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "IMAGE_REQUIRED", "Chưa chọn ảnh");
         }
         if (file.getSize() > MAX_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "IMAGE_TOO_LARGE",
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE",
                     "Mỗi ảnh tối đa 5 MB");
         }
         byte[] bytes;
