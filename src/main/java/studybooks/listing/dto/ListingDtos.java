@@ -39,7 +39,12 @@ public final class ListingDtos {
                               boolean acceptCash, boolean acceptTransfer, String campusArea,
                               String note, String status, String sellerName, boolean sellerEmailVerified,
                               List<String> courseCodes, List<ConditionItem> conditionItems, String createdAt,
-                              String expiresAt) {}
+                              String expiresAt, List<ImageView> images) {}
+
+    public record ImageView(long id, String url, int sortOrder, boolean illustration) {}
+
+    public record ReviewView(long id, int stars, String comment, String raterName,
+                             String createdAt, List<String> imageUrls) {}
 
     /** Sửa tin của mình: không đổi loại tin, học phần hay sách danh mục. */
     public record UpdateListingRequest(
@@ -63,11 +68,14 @@ public final class ListingDtos {
                                     boolean acceptCash, boolean acceptTransfer, String campusArea,
                                     String note, String status, List<CourseSummary> courses,
                                     List<ConditionItem> conditionItems, SellerSummary seller,
-                                    String createdAt) {}
+                                    String createdAt, List<ImageView> images,
+                                    List<ReviewView> sellerReviews) {}
 
     public record ListingCardView(Long id, String type, String title, String author, long priceVnd,
                                   String conditionGrade, String originality, List<String> courseCodes,
-                                  String createdAt) {}
+                                  String createdAt, String coverImageUrl,
+                                  boolean coverIsIllustration) {}
 
-    public record SellerProfileView(SellerSummary seller, List<ListingCardView> listings) {}
+    public record SellerProfileView(SellerSummary seller, List<ListingCardView> listings,
+                                    List<ReviewView> reviews) {}
 }

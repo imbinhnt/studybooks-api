@@ -28,3 +28,18 @@ Frontend tương ứng: [studybooks-web](https://github.com/imbinhnt/studybooks-
 Commit theo Conventional Commits:
 `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `test:`, `chore:` — mô tả ngắn gọn, rõ ràng.
 Mọi commit đều được duyệt trước khi push.
+
+## Ảnh và sao lưu local
+
+File ảnh lưu ngoài cơ sở dữ liệu trong thư mục `uploads/` (đổi bằng biến
+`UPLOADS_DIR`), tách theo loại: `uploads/listings/`, `uploads/handovers/`,
+`uploads/reviews/`. PostgreSQL chỉ lưu metadata (đường dẫn, thứ tự, kích
+thước, định dạng, thời điểm, người tải) ở các bảng `listing_images`,
+`handover_images`, `rating_images`.
+
+Sao lưu phải gồm cả hai phần cùng thời điểm: dump PostgreSQL và thư mục
+`uploads/`. Khôi phục chỉ một phần sẽ làm metadata trỏ tới file không tồn tại
+hoặc file mồ côi không có metadata.
+
+Ảnh bìa mẫu cho dữ liệu demo tạo bằng `tools/seed_demo_covers.py`, ghi rõ là
+ảnh minh họa và chạy lại không nhân đôi.

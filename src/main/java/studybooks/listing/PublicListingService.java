@@ -12,7 +12,9 @@ import studybooks.catalog.entity.Course;
 import studybooks.common.ApiException;
 import studybooks.listing.dto.ListingDtos.ConditionItem;
 import studybooks.listing.dto.ListingDtos.CourseSummary;
+import studybooks.listing.dto.ListingDtos.ImageView;
 import studybooks.listing.dto.ListingDtos.ListingCardView;
+import studybooks.listing.dto.ListingDtos.ReviewView;
 import studybooks.listing.dto.ListingDtos.ListingDetailView;
 import studybooks.listing.dto.ListingDtos.SellerProfileView;
 import studybooks.listing.dto.ListingDtos.SellerSummary;
@@ -57,7 +59,8 @@ public class PublicListingService {
                 listing.getConditionGrade(), listing.getOriginality(), listing.isAcceptCash(),
                 listing.isAcceptTransfer(), listing.getCampusArea(), listing.getNote(),
                 listing.getStatus(), courses, items, sellerSummary(listing.getSeller()),
-                listing.getCreatedAt().toString());
+                listing.getCreatedAt().toString(), imagesOf(listing.getId()),
+                reviewsOf(listing.getSeller().getId()));
     }
 
     @Transactional(readOnly = true)
@@ -72,11 +75,41 @@ public class PublicListingService {
             codes.computeIfAbsent(lc.getListing().getId(), k -> new java.util.ArrayList<>())
                     .add(lc.getCourse().getCode());
         }
-        List<ListingCardView> cards = available.stream().map(l -> new ListingCardView(
-                l.getId(), l.getType(), l.getTitle(), l.getAuthor(), l.getPriceVnd(),
-                l.getConditionGrade(), l.getOriginality(),
-                codes.getOrDefault(l.getId(), List.of()), l.getCreatedAt().toString())).toList();
-        return new SellerProfileView(sellerSummary(seller), cards);
+        List<ListingCardView> cards = available.stream().map(l -> {
+            List<ImageView> images = imagesOf(l.getId());
+            ImageView cover = images.isEmpty() ? null : images.get(0);
+            return new ListingCardView(
+                    l.getId(), l.getType(), l.getTitle(), l.getAuthor(), l.getPriceVnd(),
+                    l.getConditionGrade(), l.getOriginality(),
+                    codes.getOrDefault(l.getId(), List.of()), l.getCreatedAt().toString(),
+                    cover == null ? null : cover.url(), cover != null && cover.illustration());
+        }).toList();
+        return new SellerProfileView(sellerSummary(seller), cards, reviewsOf(seller.getId()));
+    }
+
+    private List<ImageView> imagesOf(Long listingId) {
+        return jdbc.sql("SELECT id, path, sort_order, is_illustration FROM listing_images "
+                        + "WHERE listing_id = ? ORDER BY sort_order, id")
+                .param(listingId)
+                .query((rs, row) -> new ImageView(rs.getLong(1),
+                        "/api/v1/images/listings/" + rs.getString(2), rs.getInt(3), rs.getBoolean(4)))
+                .list();
+    }
+
+    /** Danh gia gan nhat nguoi nay nhan duoc, kem anh danh gia; khong email/lien he. */
+    private List<ReviewView> reviewsOf(Long userId) {
+        return jdbc.sql("SELECT r.id, r.stars, r.comment, u.display_name, r.created_at "
+                        + "FROM ratings r JOIN users u ON u.id = r.rater_id "
+                        + "WHERE r.ratee_id = ? AND r.hidden_at IS NULL "
+                        + "ORDER BY r.created_at DESC LIMIT 10")
+                .param(userId)
+                .query((rs, row) -> new ReviewView(rs.getLong(1), rs.getInt(2), rs.getString(3),
+                        rs.getString(4), rs.getTimestamp(5).toInstant().toString(),
+                        jdbc.sql("SELECT path FROM rating_images WHERE rating_id = ? "
+                                        + "ORDER BY sort_order, id")
+                                .param(rs.getLong(1)).query(String.class).list().stream()
+                                .map(path -> "/api/v1/images/reviews/" + path).toList()))
+                .list();
     }
 
     private SellerSummary sellerSummary(User seller) {

@@ -17,3 +17,6 @@ target/
 *.iml
 .vscode/
 .DS_Store
+
+# Anh nguoi dung tai len (file local, metadata o PostgreSQL)
+uploads/

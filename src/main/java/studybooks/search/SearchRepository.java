@@ -39,6 +39,7 @@ public class SearchRepository {
                            END AS match_reason,
                            u.id AS seller_id, u.display_name AS seller_name, u.email_verified, l.created_at,
                            rating.avg_stars AS seller_rating_average, rating.cnt AS seller_rating_count,
+                           cover.path AS cover_path, cover.is_illustration AS cover_illustration,
                            ROW_NUMBER() OVER (PARTITION BY l.id
                                ORDER BY (lower(c.code) = lower(:q)) DESC, c.code, c.id) AS rn
                     FROM listings l
@@ -52,6 +53,10 @@ public class SearchRepository {
                         SELECT avg(stars)::float8 AS avg_stars, count(*) AS cnt
                         FROM ratings WHERE ratee_id = u.id AND hidden_at IS NULL
                     ) rating ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT path, is_illustration FROM listing_images
+                        WHERE listing_id = l.id ORDER BY sort_order, id LIMIT 1
+                    ) cover ON TRUE
                     WHERE l.status = 'AVAILABLE' AND l.expires_at > now()
                       AND (:q = '' OR COALESCE(b.title_unaccented, lower(unaccent(COALESCE(l.title, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
                            OR COALESCE(b.author_unaccented, lower(unaccent(COALESCE(l.author, '')))) LIKE '%' || lower(unaccent(:q)) || '%'
@@ -86,7 +91,9 @@ public class SearchRepository {
                 rs.getString("originality"), rs.getString("match_reason"), rs.getLong("seller_id"), rs.getString("seller_name"),
                 rs.getBoolean("email_verified"), rs.getTimestamp("created_at").toInstant().toString(),
                 (Double) rs.getObject("seller_rating_average"), rs.getLong("seller_rating_count"),
-                (Integer) rs.getObject("course_typical_semester"));
+                (Integer) rs.getObject("course_typical_semester"),
+                rs.getString("cover_path") == null ? null : "/api/v1/images/listings/" + rs.getString("cover_path"),
+                rs.getBoolean("cover_illustration"));
         });
         return new SearchPage(items, total.get());
     }
