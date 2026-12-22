@@ -44,7 +44,15 @@ public final class ListingDtos {
     public record ImageView(long id, String url, int sortOrder, boolean illustration) {}
 
     public record ReviewView(long id, int stars, String comment, String raterName,
-                             String createdAt, List<String> imageUrls) {}
+                             String createdAt, List<String> imageUrls,
+                             String bookTitle, String listingType, String role) {}
+
+    /** Chi so niem tin tinh tu du lieu that; ti le hoan tat ghi ro mau so. */
+    public record TrustStats(String joinedAt, long completedTransactions,
+                             long acceptedOrders, Double completionRate,
+                             long activeSell, long activeExchange, long activeGift,
+                             java.util.Map<Integer, Long> ratingDistribution,
+                             long reviewsTotal) {}
 
     /** Sửa tin của mình: không đổi loại tin, học phần hay sách danh mục. */
     public record UpdateListingRequest(
@@ -77,5 +85,5 @@ public final class ListingDtos {
                                   boolean coverIsIllustration) {}
 
     public record SellerProfileView(SellerSummary seller, List<ListingCardView> listings,
-                                    List<ReviewView> reviews) {}
+                                    List<ReviewView> reviews, TrustStats trust) {}
 }

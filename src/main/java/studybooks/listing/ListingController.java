@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import studybooks.auth.User;
 import studybooks.auth.UserRepository;
@@ -70,6 +71,16 @@ public class ListingController {
     @GetMapping("/users/{id}/profile")
     public Map<String, Object> sellerProfile(@PathVariable Long id) {
         return Map.of("data", publicListings.sellerProfile(id));
+    }
+
+    @GetMapping("/users/{id}/reviews")
+    public Map<String, Object> sellerReviews(@PathVariable Long id,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "10") int size) {
+        publicListings.sellerProfile(id);
+        return Map.of("data", publicListings.reviewsPage(id, page, size),
+                "meta", Map.of("total", publicListings.reviewsTotal(id),
+                        "page", Math.max(0, page), "size", Math.min(50, Math.max(1, size))));
     }
 
     @PutMapping("/me/listings/{id}")

@@ -85,10 +85,18 @@ class PublicListingTest {
                 .andExpect(jsonPath("$.data.seller.ratingAverage").doesNotExist())
                 .andExpect(jsonPath("$.data.seller.ratingCount").value(0))
                 .andExpect(jsonPath("$.data.listings.length()").value(4))
+                .andExpect(jsonPath("$.data.trust.joinedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.trust.completedTransactions").value(0))
+                .andExpect(jsonPath("$.data.trust.completionRate").doesNotExist())
+                .andExpect(jsonPath("$.data.trust.ratingDistribution.5").value(0))
+                .andExpect(jsonPath("$.data.trust.reviewsTotal").value(0))
                 .andExpect(content().string(not(containsString("school-search@"))))
                 .andExpect(content().string(not(containsString("0901234567"))))
                 .andExpect(content().string(not(containsString("Tin ẩn"))));
         mvc.perform(get("/api/v1/users/99999999/profile"))
                 .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/users/" + sellerId + "/reviews?page=0&size=10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.meta.total").value(0));
     }
 }
