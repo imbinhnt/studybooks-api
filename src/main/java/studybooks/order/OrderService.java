@@ -314,13 +314,22 @@ public class OrderService {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORDER_PARTICIPANT",
                     "Chỉ hai bên trong giao dịch mới xem được dòng thời gian");
         }
-        return jdbc.sql("SELECT to_status, created_at FROM audit_log "
-                        + "WHERE entity_type = 'ORDER' AND entity_id = ? AND to_status IS NOT NULL "
-                        + "ORDER BY created_at, id")
+        return jdbc.sql("SELECT entity_type, to_status, actor_id, created_at FROM audit_log "
+                        + "WHERE entity_type IN ('ORDER', 'ORDER_HANDOVER') AND entity_id = ? "
+                        + "AND to_status IS NOT NULL ORDER BY created_at, id")
                 .param(orderId)
-                .query((rs, row) -> new TimelineEntry(rs.getString(1),
-                        timelineLabel(rs.getString(1)),
-                        rs.getTimestamp(2).toInstant().toString()))
+                .query((rs, row) -> {
+                    String at = rs.getTimestamp(4).toInstant().toString();
+                    if ("ORDER_HANDOVER".equals(rs.getString(1))) {
+                        boolean bySeller = order.getSeller().getId().equals(rs.getObject(3, Long.class));
+                        return bySeller
+                                ? new TimelineEntry("SELLER_HANDOVER_CONFIRMED",
+                                        "Người bán đã xác nhận giao sách", at)
+                                : new TimelineEntry("BUYER_HANDOVER_CONFIRMED",
+                                        "Người mua đã xác nhận nhận sách", at);
+                    }
+                    return new TimelineEntry(rs.getString(2), timelineLabel(rs.getString(2)), at);
+                })
                 .list();
     }
 

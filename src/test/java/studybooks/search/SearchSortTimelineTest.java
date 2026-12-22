@@ -136,6 +136,17 @@ class SearchSortTimelineTest {
         }
         org.assertj.core.api.Assertions.assertThat(statuses.get(0)).isEqualTo("REQUESTED");
         org.assertj.core.api.Assertions.assertThat(statuses).contains("ACCEPTED", "AWAITING_HANDOVER");
+        // Hai su kien xac nhan ban giao tung phia phai hien, dung thu tu thoi gian.
+        int buyerConfirmed = statuses.indexOf("BUYER_HANDOVER_CONFIRMED");
+        int sellerConfirmed = statuses.indexOf("SELLER_HANDOVER_CONFIRMED");
+        org.assertj.core.api.Assertions.assertThat(buyerConfirmed).isGreaterThan(0);
+        org.assertj.core.api.Assertions.assertThat(sellerConfirmed).isGreaterThan(buyerConfirmed);
+        List<String> labels = new ArrayList<>();
+        for (JsonNode entry : json.readTree(timeline).path("data")) {
+            labels.add(entry.path("label").asText());
+        }
+        org.assertj.core.api.Assertions.assertThat(labels)
+                .contains("Người mua đã xác nhận nhận sách", "Người bán đã xác nhận giao sách");
         org.assertj.core.api.Assertions.assertThat(statuses.get(statuses.size() - 1))
                 .isEqualTo("COMPLETED");
 
