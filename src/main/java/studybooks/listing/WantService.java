@@ -205,7 +205,8 @@ public class WantService {
     }
 
     public record WantMatch(long wantId, String courseCode, String wantedType,
-                            Long maxPriceVnd, String bookTitle, String wanterName) {}
+                            Long maxPriceVnd, String bookTitle, String minCondition,
+                            String createdAt) {}
 
     /** Nhu cau dang mo khop mot tin cua chu tin, an danh nguoi tim. */
     public List<WantMatch> wantsForListing(User owner, long listingId) {
@@ -213,9 +214,8 @@ public class WantService {
         return jdbc.sql("""
                         SELECT w.id, c.code AS course_code, w.wanted_type, w.max_price_vnd,
                                coalesce(b.title, w.book_title) AS book_title,
-                               u.display_name AS wanter_name
+                               w.min_condition, w.created_at::text AS created_at
                         FROM book_wants w
-                        JOIN users u ON u.id = w.user_id
                         JOIN listings l ON """ + MATCH_SQL + """
                         JOIN courses c ON c.id = w.course_id
                         LEFT JOIN books b ON b.id = w.book_id
@@ -233,7 +233,8 @@ public class WantService {
                 .query((rs, row) -> new WantMatch(rs.getLong("id"), rs.getString("course_code"),
                         rs.getString("wanted_type"),
                         rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd"),
-                        rs.getString("book_title"), rs.getString("wanter_name")))
+                        rs.getString("book_title"), rs.getString("min_condition"),
+                        rs.getString("created_at")))
                 .list();
     }
 
