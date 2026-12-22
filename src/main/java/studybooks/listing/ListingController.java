@@ -119,7 +119,11 @@ public class ListingController {
                                           @RequestParam(defaultValue = "20") int size,
                                           @RequestParam(required = false) String status) {
         List<Listing> mine = listingService.myListings(currentUser(authentication)).stream()
-                .filter(l -> status == null || status.isBlank() || status.equals(l.getStatus()))
+                .filter(l -> status == null || status.isBlank()
+                        || ("EXPIRED".equals(status)
+                            ? "AVAILABLE".equals(l.getStatus())
+                                && l.getExpiresAt().isBefore(java.time.Instant.now())
+                            : status.equals(l.getStatus())))
                 .toList();
         return Map.of("data", views(studybooks.common.Paging.slice(mine, page, size)),
                 "meta", studybooks.common.Paging.meta(mine.size(), page, size));

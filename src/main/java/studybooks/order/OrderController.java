@@ -135,7 +135,9 @@ public class OrderController {
         return Map.of("data", Map.of(
                 "openOrders", all.stream().filter(o -> open.contains(o.getStatus().name())).count(),
                 "completedOrders", all.stream().filter(o -> "COMPLETED".equals(o.getStatus().name())).count(),
-                "waitingSales", sales.stream().filter(o -> "REQUESTED".equals(o.getStatus().name())).count()));
+                "waitingSales", sales.stream().filter(o -> "REQUESTED".equals(o.getStatus().name())).count(),
+                "awaitingHandover", all.stream().filter(o -> "AWAITING_HANDOVER".equals(o.getStatus().name())).count(),
+                "disputed", all.stream().filter(o -> "DISPUTED".equals(o.getStatus().name())).count()));
     }
 
     private List<Order> filterByStatus(List<Order> orders, String status) {
