@@ -93,6 +93,35 @@ class HandoverControllerTest {
     }
 
     @Test
+    void buyerFirstAndDoubleClickStillNeedsSellerConfirmation() throws Exception {
+        String seller = register("hand-seller-2@student.hcmue.edu.vn");
+        String buyer = register("hand-buyer-2@student.hcmue.edu.vn");
+        long orderId = confirmedOrder(seller, buyer);
+        // Nguoi mua bam truoc: don chua hoan tat, co xac nhan phia mua hien o /me/orders.
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.requesterConfirmed").value(true))
+                .andExpect(jsonPath("$.data.sellerConfirmed").value(false))
+                .andExpect(jsonPath("$.data.orderStatus").value("AWAITING_HANDOVER"));
+        mockMvc.perform(get("/api/v1/me/orders").header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].buyerHandoverConfirmed").value(true))
+                .andExpect(jsonPath("$.data[0].sellerHandoverConfirmed").value(false))
+                .andExpect(jsonPath("$.data[0].status").value("AWAITING_HANDOVER"));
+        // Mot phia bam hai lan khong tu hoan tat don.
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderStatus").value("AWAITING_HANDOVER"));
+        // Phia con lai xac nhan moi hoan tat.
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm-handover")
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderStatus").value("COMPLETED"));
+    }
+
+    @Test
     void outsiderCannotConfirmHandover() throws Exception {
         String seller = register("hand-seller-3@student.hcmue.edu.vn");
         String buyer = register("hand-buyer-3@student.hcmue.edu.vn");

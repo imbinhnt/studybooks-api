@@ -3,6 +3,8 @@ package studybooks.order;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -16,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import studybooks.auth.User;
 import studybooks.auth.UserRepository;
 import studybooks.common.ApiException;
+import studybooks.handover.entity.Handover;
+import studybooks.handover.repository.HandoverRepository;
 import studybooks.order.dto.OrderDtos.AcceptOrderRequest;
 import studybooks.order.dto.OrderDtos.CreateOrderRequest;
 import studybooks.order.dto.OrderDtos.OrderView;
@@ -28,10 +32,13 @@ public class OrderController {
 
     private final OrderService orderService;
     private final UserRepository users;
+    private final HandoverRepository handovers;
 
-    public OrderController(OrderService orderService, UserRepository users) {
+    public OrderController(OrderService orderService, UserRepository users,
+                           HandoverRepository handovers) {
         this.orderService = orderService;
         this.users = users;
+        this.handovers = handovers;
     }
 
     @PostMapping("/orders")
@@ -112,15 +119,24 @@ public class OrderController {
     }
 
     private List<OrderView> views(List<Order> orderList) {
-        return orderList.stream().map(this::view).toList();
+        Map<Long, Handover> byOrderId = handovers
+                .findByOrder_IdIn(orderList.stream().map(Order::getId).toList()).stream()
+                .collect(Collectors.toMap(h -> h.getOrder().getId(), Function.identity()));
+        return orderList.stream().map(order -> view(order, byOrderId.get(order.getId()))).toList();
     }
 
     private OrderView view(Order order) {
+        return view(order, handovers.findByOrder(order).orElse(null));
+    }
+
+    private OrderView view(Order order, Handover handover) {
         return new OrderView(order.getId(), order.getListing().getId(), order.getListing().getTitle(),
                 order.getListing().getType(), order.getPriceVnd(), order.getTopUpVnd(),
                 order.getPaymentMethod() != null ? order.getPaymentMethod().name() : null,
                 order.getStatus().name(), order.getBuyer().getDisplayName(),
                 order.getSeller().getDisplayName(), order.getExpiresAt().toString(),
-                order.getCreatedAt().toString());
+                order.getCreatedAt().toString(),
+                handover != null && handover.getRequesterConfirmedAt() != null,
+                handover != null && handover.getSellerConfirmedAt() != null);
     }
 }
