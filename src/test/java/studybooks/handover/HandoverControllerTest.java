@@ -36,7 +36,7 @@ class HandoverControllerTest {
         return objectMapper.readTree(response).path("data").path("accessToken").asText();
     }
 
-    private long confirmedOrder(String seller, String buyer) throws Exception {
+    private long requestedOrder(String seller, String buyer) throws Exception {
         String books = mockMvc.perform(get("/api/v1/courses/COMP1015/books"))
                 .andReturn().getResponse().getContentAsString();
         long bookId = objectMapper.readTree(books).path("data").get(0).path("id").asLong();
@@ -52,7 +52,11 @@ class HandoverControllerTest {
         String order = mockMvc.perform(post("/api/v1/orders").header("Authorization", "Bearer " + buyer)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"listingId\":" + listingId + ",\"paymentMethod\":\"CASH\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        long orderId = objectMapper.readTree(order).path("data").path("id").asLong();
+        return objectMapper.readTree(order).path("data").path("id").asLong();
+    }
+
+    private long confirmedOrder(String seller, String buyer) throws Exception {
+        long orderId = requestedOrder(seller, buyer);
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm").header("Authorization", "Bearer " + seller))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/payment").header("Authorization", "Bearer " + buyer)
@@ -169,5 +173,49 @@ class HandoverControllerTest {
                         .header("Authorization", "Bearer " + seller))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderStatus").value("COMPLETED"));
+    }
+
+    @Test
+    void withdrawBlockedAfterHandoverConfirmationAndValidWithdrawReleasesListing() throws Exception {
+        String seller = register("hand-seller-5@student.hcmue.edu.vn");
+        String buyer = register("hand-buyer-5@student.hcmue.edu.vn");
+        // Chieu 1: nguoi mua da xac nhan nhan sach, rut yeu cau bi chan.
+        long buyerConfirmed = confirmedOrder(seller, buyer);
+        confirmHandover(buyer, buyerConfirmed);
+        mockMvc.perform(post("/api/v1/orders/" + buyerConfirmed + "/withdraw")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION"));
+        confirmHandover(seller, buyerConfirmed);
+        // Chieu 2: nguoi ban da xac nhan giao sach, rut yeu cau van bi chan.
+        long sellerConfirmed = confirmedOrder(seller, buyer);
+        confirmHandover(seller, sellerConfirmed);
+        mockMvc.perform(post("/api/v1/orders/" + sellerConfirmed + "/withdraw")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION"));
+        confirmHandover(buyer, sellerConfirmed);
+        // Rut yeu cau hop le khi chua duyet: don huy, tin van trong.
+        long requested = requestedOrder(seller, buyer);
+        String withdrawn = mockMvc.perform(post("/api/v1/orders/" + requested + "/withdraw")
+                        .header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andReturn().getResponse().getContentAsString();
+        long listingId = objectMapper.readTree(withdrawn).path("data").path("listingId").asLong();
+        String mine = mockMvc.perform(get("/api/v1/me/listings")
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        boolean available = false;
+        for (var node : objectMapper.readTree(mine).path("data")) {
+            if (node.path("id").asLong() == listingId) {
+                available = "AVAILABLE".equals(node.path("status").asText());
+            }
+        }
+        org.assertj.core.api.Assertions.assertThat(available).isTrue();
+        // Don tin vua giai phong de khong lam ban tim kiem cua test khac.
+        mockMvc.perform(post("/api/v1/me/listings/" + listingId + "/withdraw")
+                        .header("Authorization", "Bearer " + seller))
+                .andExpect(status().isOk());
     }
 }
