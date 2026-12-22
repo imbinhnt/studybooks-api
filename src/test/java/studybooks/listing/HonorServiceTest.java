@@ -105,4 +105,16 @@ class HonorServiceTest {
                 .filter(e -> e.userId() == giver).findFirst().orElseThrow();
         assertEquals(2, entry.cappedGifts());
     }
+
+    @Test
+    void oldSemesterBoardIsEmptyAndTestAccountsHidden() {
+        long giver = account("QA16R10 Giver");
+        long receiver = account("HonorReceiver2");
+        order(listing("S4", giver, "GIFT"), receiver, giver, "COMPLETED");
+        var current = honor.board(null, null);
+        assertTrue(current.givers().stream().noneMatch(e -> e.userId() == giver));
+        var old = honor.board("2020-1", null);
+        assertTrue(old.trusted().isEmpty());
+        assertTrue(old.givers().isEmpty());
+    }
 }
