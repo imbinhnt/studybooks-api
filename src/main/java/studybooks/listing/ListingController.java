@@ -116,9 +116,15 @@ public class ListingController {
     }
 
     @GetMapping("/me/listings")
-    public Map<String, Object> myListings(Authentication authentication) {
-        List<Listing> mine = listingService.myListings(currentUser(authentication));
-        return Map.of("data", views(mine));
+    public Map<String, Object> myListings(Authentication authentication,
+                                          @RequestParam(defaultValue = "0") int page,
+                                          @RequestParam(defaultValue = "20") int size,
+                                          @RequestParam(required = false) String status) {
+        List<Listing> mine = listingService.myListings(currentUser(authentication)).stream()
+                .filter(l -> status == null || status.isBlank() || status.equals(l.getStatus()))
+                .toList();
+        return Map.of("data", views(studybooks.common.Paging.slice(mine, page, size)),
+                "meta", studybooks.common.Paging.meta(mine.size(), page, size));
     }
 
     @GetMapping("/courses/{code}/listings")

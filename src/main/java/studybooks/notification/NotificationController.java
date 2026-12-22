@@ -21,9 +21,19 @@ public class NotificationController {
     }
 
     @GetMapping
-    public Map<String, Object> list(@AuthenticationPrincipal Long userId) {
-        List<NotificationView> data = notifications.list(userId);
-        return Map.of("data", data, "meta", Map.of("unreadCount", notifications.unreadCount(userId)));
+    public Map<String, Object> list(@AuthenticationPrincipal Long userId,
+                                    @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+                                    @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+                                    @org.springframework.web.bind.annotation.RequestParam(required = false) String status) {
+        List<NotificationView> all = notifications.list(userId).stream()
+                .filter(n -> status == null || status.isBlank()
+                        || ("UNREAD".equals(status) && !n.read())
+                        || ("READ".equals(status) && n.read()))
+                .toList();
+        Map<String, Object> meta = new java.util.HashMap<>(
+                studybooks.common.Paging.meta(all.size(), page, size));
+        meta.put("unreadCount", notifications.unreadCount(userId));
+        return Map.of("data", studybooks.common.Paging.slice(all, page, size), "meta", meta);
     }
 
     @PostMapping("/{id}/read")

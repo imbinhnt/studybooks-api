@@ -103,13 +103,44 @@ public class OrderController {
     }
 
     @GetMapping("/me/orders")
-    public Map<String, Object> myPurchases(Authentication authentication) {
-        return Map.of("data", views(orderService.myPurchases(currentUser(authentication))));
+    public Map<String, Object> myPurchases(Authentication authentication,
+                                           @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+                                           @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+                                           @org.springframework.web.bind.annotation.RequestParam(required = false) String status) {
+        List<Order> all = filterByStatus(orderService.myPurchases(currentUser(authentication)), status);
+        return Map.of("data", views(studybooks.common.Paging.slice(all, page, size)),
+                "meta", studybooks.common.Paging.meta(all.size(), page, size));
     }
 
     @GetMapping("/me/sales")
-    public Map<String, Object> mySales(Authentication authentication) {
-        return Map.of("data", views(orderService.mySales(currentUser(authentication))));
+    public Map<String, Object> mySales(Authentication authentication,
+                                       @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+                                       @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+                                       @org.springframework.web.bind.annotation.RequestParam(required = false) String status) {
+        List<Order> all = filterByStatus(orderService.mySales(currentUser(authentication)), status);
+        return Map.of("data", views(studybooks.common.Paging.slice(all, page, size)),
+                "meta", studybooks.common.Paging.meta(all.size(), page, size));
+    }
+
+    @GetMapping("/me/summary")
+    public Map<String, Object> mySummary(Authentication authentication) {
+        User me = currentUser(authentication);
+        List<Order> purchases = orderService.myPurchases(me);
+        List<Order> sales = orderService.mySales(me);
+        List<Order> all = new java.util.ArrayList<>(purchases);
+        all.addAll(sales);
+        java.util.Set<String> open = java.util.Set.of("REQUESTED", "SUSPENDED", "ACCEPTED",
+                "AWAITING_PAYMENT", "BUYER_REPORTED_PAID", "SELLER_CONFIRMED_RECEIVED",
+                "AWAITING_HANDOVER");
+        return Map.of("data", Map.of(
+                "openOrders", all.stream().filter(o -> open.contains(o.getStatus().name())).count(),
+                "completedOrders", all.stream().filter(o -> "COMPLETED".equals(o.getStatus().name())).count(),
+                "waitingSales", sales.stream().filter(o -> "REQUESTED".equals(o.getStatus().name())).count()));
+    }
+
+    private List<Order> filterByStatus(List<Order> orders, String status) {
+        if (status == null || status.isBlank()) return orders;
+        return orders.stream().filter(o -> status.equals(o.getStatus().name())).toList();
     }
 
     private User currentUser(Authentication authentication) {
