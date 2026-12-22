@@ -177,6 +177,11 @@ public class HonorService {
                              GROUP BY o.buyer_id) t) AS capped_gifts
                         FROM users u
                         WHERE u.role = 'USER' AND u.anonymized_at IS NULL
+                          AND u.display_name NOT ILIKE '%QA16%'
+                          AND u.display_name NOT ILIKE '%kiem thu%'
+                          AND u.display_name NOT ILIKE '%kiểm thử%'
+                          AND u.email NOT ILIKE '%qa16%'
+                          AND u.email NOT ILIKE '%test%'
                         """)
                 .param("cap", PARTNER_CAP)
                 .param("from", java.sql.Timestamp.from(range[0]))
@@ -202,7 +207,7 @@ public class HonorService {
         List<HonorEntry> trusted = entries.stream()
                 .filter(pair -> {
                     HonorEntry e = (HonorEntry) pair[0];
-                    return (Long) pair[1] >= MIN_CAPPED_COMPLETED
+                    return e.cappedCompleted() >= MIN_CAPPED_COMPLETED
                             && e.ratingAverage() != null && e.ratingAverage() >= MIN_RATING_AVERAGE
                             && e.ratingCount() >= MIN_RATINGS
                             && e.completionRate() != null && e.completionRate() >= MIN_COMPLETION_RATE
