@@ -185,7 +185,15 @@ public class OrderService {
     public Order withdraw(User buyer, Long orderId) {
         Order order = requireOrder(orderId);
         requireBuyer(order, buyer);
+        requireNoHandoverConfirmation(orderId);
+        // Rut yeu cau chi dung khi yeu cau chua duoc duyet; da duyet thi dung huy don.
+        if (order.getStatus() != OrderStatus.REQUESTED && order.getStatus() != OrderStatus.SUSPENDED) {
+            throw new ApiException(HttpStatus.CONFLICT, "WITHDRAW_ONLY_BEFORE_ACCEPTANCE",
+                    "Chỉ rút được yêu cầu khi chủ tin chưa duyệt. Đơn đã duyệt hãy dùng hủy đơn.");
+        }
+        boolean held = order.getStatus().holdsListing();
         transition(order, OrderStatus.CANCELLED, buyer, "Nguoi yeu cau rut yeu cau");
+        if (held) releaseListings(order);
         return order;
     }
 
@@ -193,16 +201,7 @@ public class OrderService {
     public Order cancel(User user, Long orderId, String reason) {
         Order order = requireOrder(orderId);
         requireParticipant(order, user);
-        // Mot phia da xac nhan ban giao thi khong huy don phuong duoc nua:
-        // phia con lai xac nhan de hoan tat, hoac bao van de vao tranh chap.
-        Long confirmed = jdbc.sql("SELECT COUNT(*) FROM handovers WHERE order_id = ? "
-                        + "AND (requester_confirmed_at IS NOT NULL OR seller_confirmed_at IS NOT NULL)")
-                .param(orderId).query(Long.class).single();
-        if (confirmed > 0) {
-            throw new ApiException(HttpStatus.CONFLICT, "CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION",
-                    "Đã có một phía xác nhận bàn giao nên không thể hủy đơn. "
-                            + "Phía còn lại hãy xác nhận để hoàn tất, hoặc báo vấn đề nếu có tranh chấp.");
-        }
+        requireNoHandoverConfirmation(orderId);
         boolean held = order.getStatus().holdsListing();
         transition(order, OrderStatus.CANCELLED, user, reason);
         order.setCancelReason(reason);
@@ -297,6 +296,19 @@ public class OrderService {
 
     public List<Order> mySales(User seller) {
         return orders.findBySellerOrderByCreatedAtDesc(seller);
+    }
+
+
+    /** Mot phia da xac nhan ban giao thi khong huy/rut don phuong duoc nua. */
+    private void requireNoHandoverConfirmation(Long orderId) {
+        Long confirmed = jdbc.sql("SELECT COUNT(*) FROM handovers WHERE order_id = ? "
+                        + "AND (requester_confirmed_at IS NOT NULL OR seller_confirmed_at IS NOT NULL)")
+                .param(orderId).query(Long.class).single();
+        if (confirmed > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "CANCEL_BLOCKED_AFTER_HANDOVER_CONFIRMATION",
+                    "Đã có một phía xác nhận bàn giao nên không thể hủy đơn. "
+                            + "Phía còn lại hãy xác nhận để hoàn tất, hoặc báo vấn đề nếu có tranh chấp.");
+        }
     }
 
     private void releaseListings(Order order) {
