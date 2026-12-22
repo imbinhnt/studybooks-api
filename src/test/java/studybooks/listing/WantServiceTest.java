@@ -144,4 +144,84 @@ class WantServiceTest {
         assertEquals("FULFILLED", wantStatus);
         assertTrue(cheap > 0);
     }
+
+    @Test
+    void proposalReverseApprovalHoldsOnlyAfterWanterAccepts() throws Exception {
+        long seller = account("ProposalSeller");
+        long wanter = account("ProposalWanter");
+        long other = account("ProposalOther");
+        long listing = listing(seller, 60000, "SELL");
+        createWant(wanter, """
+                {"universityCode":"HCMUE","courseCode":"COMP1015","wantedType":"SELL",
+                 "maxPriceVnd":100000}
+                """);
+        long wantId = db.queryForObject(
+                "SELECT id FROM book_wants WHERE user_id = ?", Long.class, wanter);
+
+        // Nguoi khac khong de xuat bang tin khong phai cua minh.
+        mvc.perform(post("/api/v1/me/wants/" + wantId + "/proposals")
+                        .header("Authorization", token(other))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + listing + "}"))
+                .andExpect(status().isForbidden());
+
+        String body = mvc.perform(post("/api/v1/me/wants/" + wantId + "/proposals")
+                        .header("Authorization", token(seller))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + listing + "}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.proposal").value(true))
+                .andReturn().getResponse().getContentAsString();
+        long orderId = db.queryForObject(
+                "SELECT id FROM orders WHERE want_id = ? AND proposal", Long.class, wantId);
+        assertTrue(body.contains(String.valueOf(orderId)));
+        // Chua duyet: sach chua bi giu.
+        String listingStatus = db.queryForObject(
+                "SELECT status FROM listings WHERE id = ?", String.class, listing);
+        assertEquals("AVAILABLE", listingStatus);
+        // De xuat trung bi chan.
+        mvc.perform(post("/api/v1/me/wants/" + wantId + "/proposals")
+                        .header("Authorization", token(seller))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + listing + "}"))
+                .andExpect(status().isConflict());
+        // Chu tin khong tu duyet de xuat cua minh duoc.
+        mvc.perform(post("/api/v1/orders/" + orderId + "/accept")
+                        .header("Authorization", token(seller))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        // Nguoi tim sach duyet: sach bi giu, don sang cho ban giao (tien mat).
+        mvc.perform(post("/api/v1/orders/" + orderId + "/accept")
+                        .header("Authorization", token(wanter))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("AWAITING_HANDOVER"))
+                .andExpect(jsonPath("$.data.proposal").value(true));
+        listingStatus = db.queryForObject(
+                "SELECT status FROM listings WHERE id = ?", String.class, listing);
+        assertEquals("IN_TRANSACTION", listingStatus);
+
+        // De xuat thu hai: nguoi de xuat rut duoc truoc duyet, sach van trong.
+        long listing2 = listing(seller, 70000, "SELL");
+        long wanter2 = account("ProposalWanter2");
+        createWant(wanter2, """
+                {"universityCode":"HCMUE","courseCode":"COMP1015","wantedType":"ANY"}
+                """);
+        long want2 = db.queryForObject(
+                "SELECT id FROM book_wants WHERE user_id = ?", Long.class, wanter2);
+        mvc.perform(post("/api/v1/me/wants/" + want2 + "/proposals")
+                        .header("Authorization", token(seller))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + listing2 + "}"))
+                .andExpect(status().isCreated());
+        long order2 = db.queryForObject(
+                "SELECT id FROM orders WHERE want_id = ? AND proposal", Long.class, want2);
+        mvc.perform(post("/api/v1/orders/" + order2 + "/withdraw")
+                        .header("Authorization", token(seller)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        String listing2Status = db.queryForObject(
+                "SELECT status FROM listings WHERE id = ?", String.class, listing2);
+        assertEquals("AVAILABLE", listing2Status);
+    }
 }

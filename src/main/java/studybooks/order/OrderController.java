@@ -170,6 +170,7 @@ public class OrderController {
                 order.getSeller().getDisplayName(), order.getExpiresAt().toString(),
                 order.getCreatedAt().toString(),
                 handover != null && handover.getRequesterConfirmedAt() != null,
-                handover != null && handover.getSellerConfirmedAt() != null);
+                handover != null && handover.getSellerConfirmedAt() != null,
+                order.isProposal());
     }
 }

@@ -23,11 +23,16 @@ public class WantController {
 
     private final WantService wants;
     private final UserRepository users;
+    private final studybooks.order.OrderService orders;
 
-    public WantController(WantService wants, UserRepository users) {
+    public WantController(WantService wants, UserRepository users,
+                          studybooks.order.OrderService orders) {
         this.wants = wants;
         this.users = users;
+        this.orders = orders;
     }
+
+    public record ProposalRequest(Long listingId) {}
 
     @PostMapping("/me/wants")
     @ResponseStatus(HttpStatus.CREATED)
@@ -58,6 +63,22 @@ public class WantController {
     @GetMapping("/me/wants/{id}/matches")
     public Map<String, Object> matches(Authentication authentication, @PathVariable long id) {
         return Map.of("data", wants.matches(currentUser(authentication), id));
+    }
+
+    /** Chu tin de xuat sach cho nhu cau; nguoi tim sach duyet moi giu sach. */
+    @PostMapping("/me/wants/{id}/proposals")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> propose(Authentication authentication, @PathVariable long id,
+                                       @RequestBody ProposalRequest req) {
+        var order = orders.createProposal(currentUser(authentication), id, req.listingId());
+        return Map.of("data", Map.of("orderId", order.getId(), "status",
+                order.getStatus().name(), "proposal", true));
+    }
+
+    /** Nhu cau khop tin cua toi, khong lo danh tinh nguoi tim. */
+    @GetMapping("/me/listings/{id}/want-matches")
+    public Map<String, Object> wantMatches(Authentication authentication, @PathVariable long id) {
+        return Map.of("data", wants.wantsForListing(currentUser(authentication), id));
     }
 
     /** Bang nhu cau an danh theo mon, nguong toi thieu 3 nguoi. */

@@ -40,12 +40,14 @@ public class OrderService {
     private final AuditService audit;
     private final NotificationService notifications;
     private final studybooks.listing.WantService wants;
+    private final studybooks.auth.UserRepository users;
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     public OrderService(OrderRepository orders, ListingRepository listings,
                         PaymentRepository payments, AuditService audit, NotificationService notifications,
                         org.springframework.jdbc.core.simple.JdbcClient jdbc,
-                        studybooks.listing.WantService wants) {
+                        studybooks.listing.WantService wants,
+                        studybooks.auth.UserRepository users) {
         this.orders = orders;
         this.listings = listings;
         this.payments = payments;
@@ -53,6 +55,7 @@ public class OrderService {
         this.notifications = notifications;
         this.jdbc = jdbc;
         this.wants = wants;
+        this.users = users;
     }
 
     @Transactional
@@ -136,10 +139,81 @@ public class OrderService {
         }
     }
 
+    /**
+     * De xuat dao chieu: chu tin de xuat sach cho mot nhu cau dang mo.
+     * Don o trang thai REQUESTED, chua giu sach, chua mo lien he;
+     * nguoi tim sach duyet moi giu sach nhu luong thuong.
+     */
+    @Transactional
+    public Order createProposal(User seller, Long wantId, Long listingId) {
+        listings.lockForRequest(listingId, null);
+        Listing listing = listings.findById(listingId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LISTING_NOT_FOUND",
+                        "Không tìm thấy tin"));
+        if (!listing.getSeller().getId().equals(seller.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "LISTING_NOT_OWNED",
+                    "Chỉ đề xuất bằng tin của chính bạn");
+        }
+        if (!"AVAILABLE".equals(listing.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "LISTING_NOT_AVAILABLE",
+                    "Tin không còn trống");
+        }
+        if ("EXCHANGE".equals(listing.getType())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PROPOSAL_EXCHANGE_UNSUPPORTED",
+                    "Đề xuất đảo chiều hiện áp dụng cho tin bán hoặc tặng; tin đổi dùng luồng yêu cầu thường");
+        }
+        var want = jdbc.sql("""
+                        SELECT w.user_id, w.status FROM book_wants w
+                        JOIN listings l ON l.id = ?
+                        WHERE w.id = ? AND w.status = 'OPEN' AND w.expires_at > now()
+                          AND EXISTS (SELECT 1 FROM listing_courses lc
+                                       WHERE lc.listing_id = l.id AND lc.course_id = w.course_id)
+                          AND (w.wanted_type = 'ANY' OR l.type = w.wanted_type)
+                          AND (w.max_price_vnd IS NULL OR l.type <> 'SELL'
+                               OR l.price_vnd <= w.max_price_vnd)
+                        """).params(listingId, wantId)
+                .query((rs, row) -> rs.getLong("user_id")).optional();
+        if (want.isEmpty()) {
+            throw new ApiException(HttpStatus.CONFLICT, "WANT_NOT_MATCHING",
+                    "Nhu cầu không còn mở hoặc tin không khớp nhu cầu");
+        }
+        long wanterId = want.get();
+        if (wanterId == seller.getId()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "SELF_PROPOSAL_NOT_ALLOWED",
+                    "Bạn không thể đề xuất cho nhu cầu của chính mình");
+        }
+        User buyer = users.findById(wanterId).orElseThrow(
+                () -> new ApiException(HttpStatus.NOT_FOUND, "WANTER_NOT_FOUND",
+                        "Không tìm thấy người tìm sách"));
+        if (orders.existsByBuyerAndListingAndStatusIn(buyer, listing, OPEN_STATUSES)) {
+            throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_REQUEST",
+                    "Đã có một yêu cầu hoặc đề xuất đang mở cho tin này");
+        }
+        PaymentMethod method = "GIFT".equals(listing.getType()) ? null
+                : listing.isAcceptCash() ? PaymentMethod.CASH : PaymentMethod.BANK_TRANSFER;
+        Order order = new Order(listing, buyer,
+                "GIFT".equals(listing.getType()) ? 0 : listing.getPriceVnd(),
+                Instant.now().plus(ACCEPT_TIMEOUT_HOURS, ChronoUnit.HOURS), null);
+        order.setPaymentMethod(method);
+        order.setWantId(wantId);
+        order.setProposal(true);
+        Order saved = orders.save(order);
+        audit.record("ORDER", saved.getId(), null, OrderStatus.REQUESTED.name(), seller.getId(),
+                "Chu tin de xuat sach cho nhu cau tim sach");
+        notifications.notify(buyer.getId(), "WANT_PROPOSAL", saved,
+                "Có người đề xuất sách “" + listing.getTitle()
+                        + "” cho nhu cầu tìm sách của bạn. Duyệt đề xuất để giữ sách và mở liên hệ.");
+        return saved;
+    }
+
     @Transactional
     public Order accept(User seller, Long orderId, String handoverPoint) {
         Order order = requireOrder(orderId);
-        requireSeller(order, seller);
+        if (order.isProposal()) {
+            requireBuyer(order, seller);
+        } else {
+            requireSeller(order, seller);
+        }
         transition(order, OrderStatus.ACCEPTED, seller, "Nguoi ban chap nhan");
         if (listings.claimForOrder(order.getListing().getId()) == 0) {
             throw new ApiException(HttpStatus.CONFLICT, "LISTING_NOT_AVAILABLE", "Tin không còn trống");
@@ -167,8 +241,10 @@ public class OrderService {
             transition(order, OrderStatus.AWAITING_HANDOVER, seller, "Cho giao nhan");
             order.setExpiresAt(Instant.now().plus(HANDOVER_TIMEOUT_HOURS, ChronoUnit.HOURS));
         }
-        notifications.notify(order.getBuyer().getId(), "ORDER_ACCEPTED", order,
-                "Chủ tin đã duyệt yêu cầu của bạn cho tin “" + order.getListing().getTitle() + "”");
+        long acceptedRecipient = order.isProposal()
+                ? order.getSeller().getId() : order.getBuyer().getId();
+        notifications.notify(acceptedRecipient, "ORDER_ACCEPTED", order,
+                "Yêu cầu cho tin “" + order.getListing().getTitle() + "” đã được duyệt");
         autoRejected.forEach(other -> notifications.notify(other.getBuyer().getId(), "ORDER_REJECTED", other,
                 "Yêu cầu của bạn cho tin “" + other.getListing().getTitle() + "” đã bị từ chối"));
         return order;
@@ -177,17 +253,26 @@ public class OrderService {
     @Transactional
     public Order reject(User seller, Long orderId) {
         Order order = requireOrder(orderId);
-        requireSeller(order, seller);
-        transition(order, OrderStatus.REJECTED, seller, "Nguoi ban tu choi");
-        notifications.notify(order.getBuyer().getId(), "ORDER_REJECTED", order,
-                "Yêu cầu của bạn cho tin “" + order.getListing().getTitle() + "” đã bị từ chối");
+        if (order.isProposal()) {
+            requireBuyer(order, seller);
+        } else {
+            requireSeller(order, seller);
+        }
+        transition(order, OrderStatus.REJECTED, seller, "Tu choi yeu cau");
+        long recipient = order.isProposal() ? order.getSeller().getId() : order.getBuyer().getId();
+        notifications.notify(recipient, "ORDER_REJECTED", order,
+                "Yêu cầu cho tin “" + order.getListing().getTitle() + "” đã bị từ chối");
         return order;
     }
 
     @Transactional
     public Order withdraw(User buyer, Long orderId) {
         Order order = requireOrder(orderId);
-        requireBuyer(order, buyer);
+        if (order.isProposal()) {
+            requireSeller(order, buyer);
+        } else {
+            requireBuyer(order, buyer);
+        }
         requireNoHandoverConfirmation(orderId);
         // Rut yeu cau chi dung khi yeu cau chua duoc duyet; da duyet thi dung huy don.
         if (order.getStatus() != OrderStatus.REQUESTED && order.getStatus() != OrderStatus.SUSPENDED) {
