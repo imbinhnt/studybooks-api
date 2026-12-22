@@ -1,6 +1,7 @@
 package studybooks.listing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -111,16 +112,16 @@ class WantServiceTest {
         wants.onListingAvailable(fresh);
         wants.onListingAvailable(fresh);
         Long wanterNotifs = db.queryForObject(
-                "SELECT COUNT(*) FROM notifications WHERE recipient_id = ? AND type = 'WANT_MATCH'",
-                Long.class, w1);
+                "SELECT COUNT(*) FROM notifications WHERE recipient_id = ? AND type = 'WANT_MATCH' AND listing_id = ?",
+                Long.class, w1, fresh);
         assertEquals(1L, wanterNotifs);
         // Tin vuot gia toi da khong thong bao.
         long pricey = listing(seller, 300000, "SELL");
         wants.onListingAvailable(pricey);
         wanterNotifs = db.queryForObject(
-                "SELECT COUNT(*) FROM notifications WHERE recipient_id = ? AND type = 'WANT_MATCH'",
-                Long.class, w1);
-        assertEquals(1L, wanterNotifs);
+                "SELECT COUNT(*) FROM notifications WHERE recipient_id = ? AND type = 'WANT_MATCH' AND listing_id = ?",
+                Long.class, w1, pricey);
+        assertEquals(0L, wanterNotifs);
 
         // Khach khong dang duoc, nguoi khac khong rut duoc nhu cau cua minh.
         mvc.perform(post("/api/v1/me/wants").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -286,5 +287,74 @@ class WantServiceTest {
                 WHERE recipient_id = ? AND type = 'WANT_MATCH' ORDER BY id DESC LIMIT 1
                 """, String.class, exact);
         assertTrue(msg.contains("khác sách chuẩn"), msg);
+    }
+
+    @Test
+    void newListingViaApiNotifiesWanterExactlyOnceAndWantMatchesExisting() throws Exception {
+        long seller = account("Qa14Seller");
+        long wanter = account("Qa14Wanter");
+        createWant(wanter, """
+                {"universityCode":"HCMUE","courseCode":"COMP1015","wantedType":"ANY"}
+                """);
+        // Dang tin moi qua API that (duong ListingService.create) khop nhu cau.
+        long bookId = db.queryForObject("""
+                SELECT b.id FROM books b JOIN course_books cb ON cb.book_id = b.id
+                WHERE cb.course_id = ? LIMIT 1
+                """, Long.class, courseId());
+        String created = mvc.perform(post("/api/v1/listings")
+                        .header("Authorization", token(seller))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookId\":" + bookId + ",\"type\":\"SELL\",\"priceVnd\":40000,"
+                                + "\"conditionGrade\":\"GOOD\",\"campusArea\":\"Thu vien\","
+                                + "\"conditionItems\":[{\"itemCode\":\"cover\",\"valueCode\":\"GOOD\"},"
+                                + "{\"itemCode\":\"spine\",\"valueCode\":\"GOOD\"},"
+                                + "{\"itemCode\":\"pages\",\"valueCode\":\"GOOD\"},"
+                                + "{\"itemCode\":\"handwriting\",\"valueCode\":\"NONE\"}],"
+                                + "\"courseCodes\":[\"COMP1015\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long listingId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(created).path("data").path("id").asLong();
+        Integer count = db.queryForObject("""
+                SELECT COUNT(*) FROM notifications
+                WHERE recipient_id = ? AND type = 'WANT_MATCH' AND listing_id = ?
+                """, Integer.class, wanter, listingId);
+        assertEquals(1, count);
+        // Gia han va goi lai khong nhan doi.
+        mvc.perform(post("/api/v1/me/listings/" + listingId + "/renew")
+                        .header("Authorization", token(seller)))
+                .andExpect(status().isOk());
+        wants.onListingAvailable(listingId);
+        count = db.queryForObject("""
+                SELECT COUNT(*) FROM notifications
+                WHERE recipient_id = ? AND type = 'WANT_MATCH' AND listing_id = ?
+                """, Integer.class, wanter, listingId);
+        assertEquals(1, count);
+
+        // Dang nhu cau khop tin co san: nguoi tim nhan thong bao.
+        long lateWanter = account("Qa14Late");
+        createWant(lateWanter, """
+                {"universityCode":"HCMUE","courseCode":"COMP1015","wantedType":"ANY"}
+                """);
+        Integer late = db.queryForObject("""
+                SELECT COUNT(*) FROM notifications
+                WHERE recipient_id = ? AND type = 'WANT_MATCH' AND listing_id = ?
+                """, Integer.class, lateWanter, listingId);
+        assertEquals(1, late);
+
+        // De xuat chua duyet: chu tin khong thay ten nguoi tim.
+        long wantId = db.queryForObject(
+                "SELECT id FROM book_wants WHERE user_id = ?", Long.class, wanter);
+        mvc.perform(post("/api/v1/me/wants/" + wantId + "/proposals")
+                        .header("Authorization", token(seller))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + listingId + "}"))
+                .andExpect(status().isCreated());
+        String sales = mvc.perform(get("/api/v1/me/sales")
+                        .header("Authorization", token(seller)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(sales.contains("ẩn danh"), sales);
+        assertFalse(sales.contains("Qa14Wanter"), sales);
     }
 }
