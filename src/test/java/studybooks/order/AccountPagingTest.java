@@ -80,6 +80,11 @@ class AccountPagingTest {
         mvc.perform(get("/api/v1/me/sales?status=COMPLETED&size=5").header("Authorization", token))
                 .andExpect(jsonPath("$.meta.total").value(4))
                 .andExpect(jsonPath("$.data.length()").value(4));
+        // Bo loc OPEN cua o Don dang xu ly: 7 don den gom 4 hoan tat, 3 dang xu ly.
+        mvc.perform(get("/api/v1/me/sales?status=OPEN&size=5").header("Authorization", token))
+                .andExpect(jsonPath("$.meta.total").value(3));
+        mvc.perform(get("/api/v1/me/summary").header("Authorization", token))
+                .andExpect(jsonPath("$.data.openOrders").value(3));
         mvc.perform(get("/api/v1/me/listings?status=AVAILABLE&size=3&page=1")
                         .header("Authorization", token))
                 .andExpect(jsonPath("$.meta.total").value(5))
