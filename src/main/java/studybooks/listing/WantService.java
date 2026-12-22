@@ -205,15 +205,17 @@ public class WantService {
     }
 
     public record WantMatch(long wantId, String courseCode, String wantedType,
-                            Long maxPriceVnd, String bookTitle) {}
+                            Long maxPriceVnd, String bookTitle, String wanterName) {}
 
     /** Nhu cau dang mo khop mot tin cua chu tin, an danh nguoi tim. */
     public List<WantMatch> wantsForListing(User owner, long listingId) {
         expireStale();
         return jdbc.sql("""
                         SELECT w.id, c.code AS course_code, w.wanted_type, w.max_price_vnd,
-                               coalesce(b.title, w.book_title) AS book_title
+                               coalesce(b.title, w.book_title) AS book_title,
+                               u.display_name AS wanter_name
                         FROM book_wants w
+                        JOIN users u ON u.id = w.user_id
                         JOIN listings l ON """ + MATCH_SQL + """
                         JOIN courses c ON c.id = w.course_id
                         LEFT JOIN books b ON b.id = w.book_id
@@ -231,7 +233,7 @@ public class WantService {
                 .query((rs, row) -> new WantMatch(rs.getLong("id"), rs.getString("course_code"),
                         rs.getString("wanted_type"),
                         rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd"),
-                        rs.getString("book_title")))
+                        rs.getString("book_title"), rs.getString("wanter_name")))
                 .list();
     }
 
