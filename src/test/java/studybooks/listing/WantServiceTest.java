@@ -357,4 +357,32 @@ class WantServiceTest {
         assertTrue(sales.contains("ẩn danh"), sales);
         assertFalse(sales.contains("Qa14Wanter"), sales);
     }
+
+    @Test
+    void communityStatsAndPublicWantsPrivacy() throws Exception {
+        long wanter = account("CommunityWanter");
+        long viewer = account("CommunityViewer");
+        createWant(wanter, """
+                {"universityCode":"HCMUE","courseCode":"COMP1015","wantedType":"SELL",
+                 "maxPriceVnd":80000}
+                """);
+        // Khach khong xem duoc the nhu cau ca nhan.
+        mvc.perform(get("/api/v1/wants")).andExpect(status().isUnauthorized());
+        String body = mvc.perform(get("/api/v1/wants?course=COMP1015")
+                        .header("Authorization", token(viewer)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(body.contains("COMP1015"), body);
+        assertFalse(body.contains("CommunityWanter"), body);
+        // So lieu cong dong cong khai.
+        mvc.perform(get("/api/v1/community/stats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.seekers").isNumber())
+                .andExpect(jsonPath("$.data.availableListings").isNumber())
+                .andExpect(jsonPath("$.data.completedTransactions").isNumber());
+        // Loc khoa bang nhu cau khong loi.
+        mvc.perform(get("/api/v1/demand?faculty=Khoa khong ton tai"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+    }
 }

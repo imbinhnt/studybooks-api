@@ -84,9 +84,25 @@ public class WantController {
 
     /** Bang nhu cau an danh theo mon, nguong toi thieu 3 nguoi. */
     @GetMapping("/demand")
-    public Map<String, Object> demand() {
-        return Map.of("data", wants.demandBoard(),
+    public Map<String, Object> demand(
+            @org.springframework.web.bind.annotation.RequestParam(required = false)
+            String faculty) {
+        return Map.of("data", wants.demandBoard(faculty),
                 "meta", Map.of("threshold", WantService.DEMAND_THRESHOLD));
+    }
+
+    /** Ba so lieu dau trang Cong dong. */
+    @GetMapping("/community/stats")
+    public Map<String, Object> communityStats() {
+        return Map.of("data", wants.communityStats());
+    }
+
+    /** The nhu cau ca nhan an danh: chi sinh vien dang nhap email truong. */
+    @GetMapping("/wants")
+    public Map<String, Object> publicWants(Authentication authentication,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String course,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String q) {
+        return Map.of("data", wants.publicWants(currentUser(authentication), course, q));
     }
 
     private User currentUser(Authentication authentication) {

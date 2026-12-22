@@ -237,7 +237,89 @@ public class WantService {
 
     /** Bang nhu cau an danh: chi mon dat nguong 3 nguoi khac nhau. */
     @Transactional
+    public record CommunityStats(long availableListings, long completedTransactions,
+                                 long seekers) {}
+
+    /** Ba so lieu dau trang Cong dong, loai tai khoan kiem thu. */
+    public CommunityStats communityStats() {
+        expireStale();
+        return jdbc.sql("""
+                        SELECT
+                          (SELECT COUNT(*) FROM listings l JOIN users u ON u.id = l.seller_id
+                            WHERE l.status = 'AVAILABLE' AND l.expires_at > now()
+                              AND u.email NOT LIKE '%kiemthu%' AND u.email NOT LIKE '%qa16%'
+                              AND u.display_name NOT ILIKE '%kiem thu%'
+                              AND u.display_name NOT ILIKE '%kiểm thử%') AS available_listings,
+                          (SELECT COUNT(*) FROM orders o
+                            JOIN users b ON b.id = o.buyer_id JOIN users s ON s.id = o.seller_id
+                            WHERE o.status = 'COMPLETED'
+                              AND b.email NOT LIKE '%kiemthu%' AND b.email NOT LIKE '%qa16%'
+                              AND s.email NOT LIKE '%kiemthu%' AND s.email NOT LIKE '%qa16%')
+                            AS completed_transactions,
+                          (SELECT COUNT(DISTINCT w.user_id) FROM book_wants w
+                            JOIN users u ON u.id = w.user_id
+                            WHERE w.status = 'OPEN' AND w.expires_at > now()
+                              AND u.email NOT LIKE '%kiemthu%' AND u.email NOT LIKE '%qa16%')
+                            AS seekers
+                        """)
+                .query((rs, row) -> new CommunityStats(rs.getLong("available_listings"),
+                        rs.getLong("completed_transactions"), rs.getLong("seekers")))
+                .single();
+    }
+
+    public record PublicWant(long id, String universityCode, String courseCode,
+                             String courseName, String bookTitle, String wantedType,
+                             Long maxPriceVnd, String minCondition, Instant expiresAt,
+                             boolean mine, boolean proposed) {}
+
+    /** The nhu cau ca nhan an danh, chi sinh vien dang nhap xem. */
+    public List<PublicWant> publicWants(User viewer, String courseCode, String query) {
+        expireStale();
+        String q = query == null ? "" : query.trim();
+        return jdbc.sql("""
+                        SELECT w.id, u.code AS university_code, c.code AS course_code,
+                               c.name AS course_name,
+                               coalesce(b.title, w.book_title) AS book_title,
+                               w.wanted_type, w.max_price_vnd, w.min_condition, w.expires_at,
+                               (w.user_id = ?) AS mine,
+                               EXISTS (SELECT 1 FROM orders o
+                                        WHERE o.want_id = w.id AND o.proposal
+                                          AND o.seller_id = ?
+                                          AND o.status IN ('REQUESTED','SUSPENDED')) AS proposed
+                        FROM book_wants w
+                        JOIN courses c ON c.id = w.course_id
+                        JOIN faculties f ON f.id = c.faculty_id
+                        JOIN universities u ON u.id = f.university_id
+                        LEFT JOIN books b ON b.id = w.book_id
+                        JOIN users wanter ON wanter.id = w.user_id
+                        WHERE w.status = 'OPEN' AND w.expires_at > now()
+                          AND wanter.email NOT LIKE '%kiemthu%'
+                          AND wanter.email NOT LIKE '%qa16%'
+                          AND (? = '' OR c.code = ?)
+                          AND (? = '' OR unaccent(lower(c.code || ' ' || c.name || ' '
+                                || coalesce(b.title, w.book_title, '')))
+                                LIKE '%' || unaccent(lower(?)) || '%')
+                        ORDER BY w.created_at DESC
+                        LIMIT 60
+                        """).params(viewer.getId(), viewer.getId(),
+                        courseCode == null ? "" : courseCode, courseCode == null ? "" : courseCode,
+                        q, q)
+                .query((rs, row) -> new PublicWant(rs.getLong("id"),
+                        rs.getString("university_code"), rs.getString("course_code"),
+                        rs.getString("course_name"), rs.getString("book_title"),
+                        rs.getString("wanted_type"),
+                        rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd"),
+                        rs.getString("min_condition"),
+                        rs.getTimestamp("expires_at").toInstant(),
+                        rs.getBoolean("mine"), rs.getBoolean("proposed")))
+                .list();
+    }
+
     public List<DemandEntry> demandBoard() {
+        return demandBoard(null);
+    }
+
+    public List<DemandEntry> demandBoard(String facultyName) {
         expireStale();
         return jdbc.sql("""
                         SELECT u.code AS university_code, c.code AS course_code, c.name AS course_name,
@@ -262,10 +344,12 @@ public class WantService {
                         JOIN faculties f ON f.id = c.faculty_id
                         JOIN universities u ON u.id = f.university_id
                         WHERE w.status = 'OPEN' AND w.expires_at > now()
+                          AND (? = '' OR f.name = ?)
                         GROUP BY u.code, c.code, c.name, c.id
                         HAVING COUNT(DISTINCT w.user_id) >= ?
                         ORDER BY seekers DESC, c.code
-                        """).param(DEMAND_THRESHOLD)
+                        """).params(facultyName == null ? "" : facultyName,
+                        facultyName == null ? "" : facultyName, DEMAND_THRESHOLD)
                 .query((rs, row) -> new DemandEntry(rs.getString("university_code"),
                         rs.getString("course_code"), rs.getString("course_name"),
                         rs.getLong("seekers"), rs.getString("top_book_title"),
