@@ -1,8 +1,5 @@
 package studybooks.listing;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,9 +34,8 @@ public class HonorService {
                              long cappedCompleted, long completed, Double ratingAverage,
                              long ratingCount, Double completionRate, long cappedGifts) {}
 
-    public record HonorBoard(String semester, String semesterLabel, Criteria criteria,
-                             List<String> faculties, List<HonorEntry> trusted,
-                             List<HonorEntry> givers) {}
+    public record HonorBoard(Criteria criteria, List<String> faculties,
+                             List<HonorEntry> trusted, List<HonorEntry> givers) {}
 
     public Criteria criteria() {
         return new Criteria(MIN_CAPPED_COMPLETED, PARTNER_CAP, MIN_RATING_AVERAGE,
@@ -86,47 +82,8 @@ public class HonorService {
                 && disputes == 0;
     }
 
-    /** Hoc ky hien tai theo nam hoc: HK1 thang 9-1, HK2 thang 2-6, HK3 thang 7-8. */
-    public static String currentSemester() {
-        LocalDate now = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
-        int month = now.getMonthValue();
-        if (month >= 9) return now.getYear() + "-1";
-        if (month == 1) return (now.getYear() - 1) + "-1";
-        if (month <= 6) return (now.getYear() - 1) + "-2";
-        return (now.getYear() - 1) + "-3";
-    }
-
-    private static Instant[] semesterRange(String semester) {
-        String[] parts = semester.split("-");
-        int year = Integer.parseInt(parts[0]);
-        int term = Integer.parseInt(parts[1]);
-        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
-        LocalDate start;
-        LocalDate end;
-        if (term == 1) {
-            start = LocalDate.of(year, 9, 1);
-            end = LocalDate.of(year + 1, 2, 1);
-        } else if (term == 2) {
-            start = LocalDate.of(year + 1, 2, 1);
-            end = LocalDate.of(year + 1, 7, 1);
-        } else {
-            start = LocalDate.of(year + 1, 7, 1);
-            end = LocalDate.of(year + 1, 9, 1);
-        }
-        return new Instant[]{start.atStartOfDay(zone).toInstant(),
-                end.atStartOfDay(zone).toInstant()};
-    }
-
     @Transactional(readOnly = true)
-    public HonorBoard board(String semester, String faculty) {
-        String sem = semester == null || semester.isBlank() ? currentSemester() : semester.trim();
-        Instant[] range;
-        try {
-            range = semesterRange(sem);
-        } catch (RuntimeException ex) {
-            sem = currentSemester();
-            range = semesterRange(sem);
-        }
+    public HonorBoard board(String faculty) {
         List<String> faculties = jdbc.sql("SELECT name FROM faculties ORDER BY name")
                 .query(String.class).list();
         List<Object[]> entries = jdbc.sql("""
@@ -137,18 +94,6 @@ public class HonorService {
                              JOIN faculties f ON f.id = c.faculty_id
                             WHERE l.seller_id = u.id
                             GROUP BY f.name ORDER BY COUNT(*) DESC, f.name LIMIT 1) AS faculty_name,
-                          (SELECT COALESCE(SUM(LEAST(cnt, :cap)), 0) FROM (
-                             SELECT COUNT(*) AS cnt FROM orders o
-                             WHERE o.status = 'COMPLETED'
-                               AND (o.buyer_id = u.id OR o.seller_id = u.id)
-                               AND COALESCE((SELECT MIN(a.created_at) FROM audit_log a
-                                              WHERE a.entity_type = 'ORDER' AND a.entity_id = o.id
-                                                AND a.to_status = 'COMPLETED'), o.created_at)
-                                   >= :from AND COALESCE((SELECT MIN(a.created_at) FROM audit_log a
-                                              WHERE a.entity_type = 'ORDER' AND a.entity_id = o.id
-                                                AND a.to_status = 'COMPLETED'), o.created_at) < :to
-                             GROUP BY CASE WHEN o.buyer_id = u.id THEN o.seller_id ELSE o.buyer_id END) t)
-                            AS capped_completed_semester,
                           (SELECT COALESCE(SUM(LEAST(cnt, :cap)), 0) FROM (
                              SELECT COUNT(*) AS cnt FROM orders o
                              WHERE o.status = 'COMPLETED' AND (o.buyer_id = u.id OR o.seller_id = u.id)
@@ -168,12 +113,6 @@ public class HonorService {
                              SELECT COUNT(*) AS cnt FROM orders o
                                JOIN listings l ON l.id = o.listing_id
                              WHERE o.status = 'COMPLETED' AND o.seller_id = u.id AND l.type = 'GIFT'
-                               AND COALESCE((SELECT MIN(a.created_at) FROM audit_log a
-                                              WHERE a.entity_type = 'ORDER' AND a.entity_id = o.id
-                                                AND a.to_status = 'COMPLETED'), o.created_at)
-                                   >= :from AND COALESCE((SELECT MIN(a.created_at) FROM audit_log a
-                                              WHERE a.entity_type = 'ORDER' AND a.entity_id = o.id
-                                                AND a.to_status = 'COMPLETED'), o.created_at) < :to
                              GROUP BY o.buyer_id) t) AS capped_gifts
                         FROM users u
                         WHERE u.role = 'USER' AND u.anonymized_at IS NULL
@@ -184,15 +123,13 @@ public class HonorService {
                           AND u.email NOT ILIKE '%test%'
                         """)
                 .param("cap", PARTNER_CAP)
-                .param("from", java.sql.Timestamp.from(range[0]))
-                .param("to", java.sql.Timestamp.from(range[1]))
                 .query((rs, row) -> {
                     long completed = rs.getLong("completed");
                     long accepted = rs.getLong("accepted");
                     return new Object[]{
                             new HonorEntry(rs.getLong("id"), rs.getString("display_name"),
                                     rs.getString("faculty_name"),
-                                    rs.getLong("capped_completed_semester"), completed,
+                                    rs.getLong("capped_completed"), completed,
                                     rs.getObject("rating_avg") == null ? null : rs.getDouble("rating_avg"),
                                     rs.getLong("rating_count"),
                                     accepted > 0 ? (double) completed / accepted : null,
@@ -229,9 +166,6 @@ public class HonorService {
                 .sorted((a, b) -> Long.compare(b.cappedGifts(), a.cappedGifts()))
                 .limit(20)
                 .toList();
-        String[] parts = sem.split("-");
-        String label = "Học kỳ " + parts[1] + " năm học " + parts[0] + "-"
-                + (Integer.parseInt(parts[0]) + 1);
-        return new HonorBoard(sem, label, criteria(), faculties, trusted, givers);
+        return new HonorBoard(criteria(), faculties, trusted, givers);
     }
 }

@@ -89,7 +89,7 @@ class HonorServiceTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.criteria.minCappedCompleted").value(5))
                 .andExpect(jsonPath("$.data.criteria.partnerCap").value(2))
-                .andExpect(jsonPath("$.data.semesterLabel").isNotEmpty());
+                .andExpect(jsonPath("$.data.semester").doesNotExist());
     }
 
     @Test
@@ -100,21 +100,21 @@ class HonorServiceTest {
         for (int i = 0; i < 3; i++) {
             order(listing("S4", giver, "GIFT"), receiver, giver, "COMPLETED");
         }
-        var board = honor.board(null, null);
+        var board = honor.board(null);
         var entry = board.givers().stream()
                 .filter(e -> e.userId() == giver).findFirst().orElseThrow();
         assertEquals(2, entry.cappedGifts());
     }
 
     @Test
-    void oldSemesterBoardIsEmptyAndTestAccountsHidden() {
+    void testAccountsHiddenFromBoards() {
         long giver = account("QA16R10 Giver");
         long receiver = account("HonorReceiver2");
         order(listing("S4", giver, "GIFT"), receiver, giver, "COMPLETED");
-        var current = honor.board(null, null);
-        assertTrue(current.givers().stream().noneMatch(e -> e.userId() == giver));
-        var old = honor.board("2020-1", null);
-        assertTrue(old.trusted().isEmpty());
-        assertTrue(old.givers().isEmpty());
+        var board = honor.board(null);
+        assertTrue(board.givers().stream().noneMatch(e -> e.userId() == giver));
+        var byFaculty = honor.board("Khoa Công nghệ thông tin");
+        assertTrue(byFaculty.givers().stream().allMatch(
+                e -> "Khoa Công nghệ thông tin".equals(e.facultyName())));
     }
 }

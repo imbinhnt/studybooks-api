@@ -76,10 +76,8 @@ public class ListingController {
     }
 
     @GetMapping("/honor")
-    public Map<String, Object> honorBoard(
-            @RequestParam(required = false) String semester,
-            @RequestParam(required = false) String faculty) {
-        return Map.of("data", honor.board(semester, faculty));
+    public Map<String, Object> honor(@RequestParam(required = false) String faculty) {
+        return Map.of("data", honor.board(faculty));
     }
 
     @GetMapping("/users/{id}/reviews")
