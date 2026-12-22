@@ -123,7 +123,10 @@ public class ListingController {
                         || ("EXPIRED".equals(status)
                             ? "AVAILABLE".equals(l.getStatus())
                                 && l.getExpiresAt().isBefore(java.time.Instant.now())
-                            : status.equals(l.getStatus())))
+                            : "AVAILABLE".equals(status)
+                                ? "AVAILABLE".equals(l.getStatus())
+                                    && !l.getExpiresAt().isBefore(java.time.Instant.now())
+                                : status.equals(l.getStatus())))
                 .toList();
         return Map.of("data", views(studybooks.common.Paging.slice(mine, page, size)),
                 "meta", studybooks.common.Paging.meta(mine.size(), page, size));
