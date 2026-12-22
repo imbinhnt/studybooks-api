@@ -183,6 +183,34 @@ public class WantService {
                 .list();
     }
 
+    public record WantMatch(long wantId, String courseCode, String wantedType,
+                            Long maxPriceVnd) {}
+
+    /** Nhu cau dang mo khop mot tin cua chu tin, an danh nguoi tim. */
+    public List<WantMatch> wantsForListing(User owner, long listingId) {
+        expireStale();
+        return jdbc.sql("""
+                        SELECT w.id, c.code AS course_code, w.wanted_type, w.max_price_vnd
+                        FROM book_wants w
+                        JOIN listings l ON """ + MATCH_SQL + """
+                        JOIN courses c ON c.id = w.course_id
+                        WHERE l.id = ? AND l.seller_id = ? AND w.status = 'OPEN'
+                          AND w.expires_at > now() AND w.user_id <> l.seller_id
+                          AND NOT EXISTS (SELECT 1 FROM orders o
+                                           WHERE o.want_id = w.id AND o.listing_id = l.id
+                                             AND o.proposal
+                                             AND o.status IN ('REQUESTED','SUSPENDED','ACCEPTED',
+                                               'AWAITING_PAYMENT','BUYER_REPORTED_PAID',
+                                               'SELLER_CONFIRMED_RECEIVED','AWAITING_HANDOVER',
+                                               'DISPUTED'))
+                        ORDER BY w.created_at
+                        """).params(listingId, owner.getId())
+                .query((rs, row) -> new WantMatch(rs.getLong("id"), rs.getString("course_code"),
+                        rs.getString("wanted_type"),
+                        rs.getObject("max_price_vnd") == null ? null : rs.getLong("max_price_vnd")))
+                .list();
+    }
+
     /** Bang nhu cau an danh: chi mon dat nguong 3 nguoi khac nhau. */
     @Transactional
     public List<DemandEntry> demandBoard() {

@@ -70,6 +70,12 @@ public class Order {
     @Column(name = "idempotency_key")
     private String idempotencyKey;
 
+    @Column(name = "want_id")
+    private Long wantId;
+
+    @Column(nullable = false)
+    private boolean proposal;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -111,4 +117,9 @@ public class Order {
     public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
     public Instant getCreatedAt() { return createdAt; }
     public boolean isOpen() { return !status.isTerminal(); }
+
+    public Long getWantId() { return wantId; }
+    public void setWantId(Long wantId) { this.wantId = wantId; }
+    public boolean isProposal() { return proposal; }
+    public void setProposal(boolean proposal) { this.proposal = proposal; }
 }
