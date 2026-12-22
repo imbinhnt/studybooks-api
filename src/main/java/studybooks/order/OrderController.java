@@ -197,6 +197,7 @@ public class OrderController {
                 order.getCreatedAt().toString(),
                 handover != null && handover.getRequesterConfirmedAt() != null,
                 handover != null && handover.getSellerConfirmedAt() != null,
-                order.isProposal());
+                order.isProposal(),
+                maskBuyer ? null : order.getBuyer().getId(), order.getSeller().getId());
     }
 }

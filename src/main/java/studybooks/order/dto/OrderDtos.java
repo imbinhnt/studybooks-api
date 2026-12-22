@@ -18,5 +18,5 @@ public final class OrderDtos {
                             long priceVnd, long topUpVnd, String paymentMethod, String status,
                             String buyerName, String sellerName, String expiresAt, String createdAt,
                             boolean buyerHandoverConfirmed, boolean sellerHandoverConfirmed,
-                            boolean proposal) {}
+                            boolean proposal, Long buyerId, Long sellerId) {}
 }
