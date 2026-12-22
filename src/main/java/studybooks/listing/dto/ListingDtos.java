@@ -66,7 +66,7 @@ public final class ListingDtos {
 
     /** Chủ tin công khai: không email, không liên hệ. Điểm null khi chưa có đánh giá. */
     public record SellerSummary(Long id, String displayName, String universityCode, String universityName,
-                                Double ratingAverage, long ratingCount) {}
+                                Double ratingAverage, long ratingCount, boolean trusted) {}
 
     public record CourseSummary(String code, String name, Integer typicalSemester,
                                 String universityCode, String universityName) {}

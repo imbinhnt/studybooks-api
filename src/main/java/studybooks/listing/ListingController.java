@@ -34,6 +34,7 @@ public class ListingController {
 
     private final ListingService listingService;
     private final PublicListingService publicListings;
+    private final HonorService honor;
     private final UserRepository users;
     private final CourseRepository courses;
     private final CourseBookRepository courseBooks;
@@ -42,13 +43,14 @@ public class ListingController {
     public ListingController(ListingService listingService, PublicListingService publicListings,
                              UserRepository users,
                              CourseRepository courses, CourseBookRepository courseBooks,
-                             org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+                             org.springframework.jdbc.core.simple.JdbcClient jdbc, HonorService honor) {
         this.listingService = listingService;
         this.publicListings = publicListings;
         this.users = users;
         this.courses = courses;
         this.courseBooks = courseBooks;
         this.jdbc = jdbc;
+        this.honor = honor;
     }
 
 
@@ -71,6 +73,13 @@ public class ListingController {
     @GetMapping("/users/{id}/profile")
     public Map<String, Object> sellerProfile(@PathVariable Long id) {
         return Map.of("data", publicListings.sellerProfile(id));
+    }
+
+    @GetMapping("/honor")
+    public Map<String, Object> honorBoard(
+            @RequestParam(required = false) String semester,
+            @RequestParam(required = false) String faculty) {
+        return Map.of("data", honor.board(semester, faculty));
     }
 
     @GetMapping("/users/{id}/reviews")
