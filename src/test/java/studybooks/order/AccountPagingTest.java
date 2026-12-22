@@ -101,6 +101,10 @@ class AccountPagingTest {
         mvc.perform(get("/api/v1/me/listings?status=EXPIRED&size=5")
                         .header("Authorization", token))
                 .andExpect(jsonPath("$.meta.total").value(1));
+        // Dang trong loai tin het han: 5 tin AVAILABLE goc, tin het han khong tinh.
+        mvc.perform(get("/api/v1/me/listings?status=AVAILABLE&size=50")
+                        .header("Authorization", token))
+                .andExpect(jsonPath("$.meta.total").value(5));
         // Trang vuot cuoi: rong nhung tong dung.
         mvc.perform(get("/api/v1/me/sales?page=9&size=5").header("Authorization", token))
                 .andExpect(jsonPath("$.meta.total").value(7))
