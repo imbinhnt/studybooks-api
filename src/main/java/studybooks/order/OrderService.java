@@ -324,7 +324,7 @@ public class OrderService {
         return new OrderTransitions.Context(order.getPaymentMethod(), order.getPriceVnd());
     }
 
-    public record TimelineEntry(String status, String label, String at) {}
+    public record TimelineEntry(String status, String label, String at, String reason) {}
 
     /** Dòng thời gian đơn từ audit_log; chỉ hai bên trong đơn xem được. */
     public java.util.List<TimelineEntry> timeline(User user, Long orderId) {
@@ -336,7 +336,7 @@ public class OrderService {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORDER_PARTICIPANT",
                     "Chỉ hai bên trong giao dịch mới xem được dòng thời gian");
         }
-        return jdbc.sql("SELECT entity_type, to_status, actor_id, created_at FROM audit_log "
+        return jdbc.sql("SELECT entity_type, to_status, actor_id, created_at, reason FROM audit_log "
                         + "WHERE entity_type IN ('ORDER', 'ORDER_HANDOVER') AND entity_id = ? "
                         + "AND to_status IS NOT NULL ORDER BY created_at, id")
                 .param(orderId)
@@ -346,11 +346,20 @@ public class OrderService {
                         boolean bySeller = order.getSeller().getId().equals(rs.getObject(3, Long.class));
                         return bySeller
                                 ? new TimelineEntry("SELLER_HANDOVER_CONFIRMED",
-                                        "Người bán đã xác nhận giao sách", at)
+                                        "Người bán đã xác nhận giao sách", at, null)
                                 : new TimelineEntry("BUYER_HANDOVER_CONFIRMED",
-                                        "Người mua đã xác nhận nhận sách", at);
+                                        "Người mua đã xác nhận nhận sách", at, null);
                     }
-                    return new TimelineEntry(rs.getString(2), timelineLabel(rs.getString(2)), at);
+                    String reason = rs.getString(5);
+                    boolean resolution = reason != null
+                            && reason.startsWith("Quan tri ket luan tranh chap: ");
+                    String label = resolution
+                            ? ("COMPLETED".equals(rs.getString(2))
+                                    ? "Quản trị kết luận: hoàn tất giao dịch"
+                                    : "Quản trị kết luận: hủy giao dịch")
+                            : timelineLabel(rs.getString(2));
+                    return new TimelineEntry(rs.getString(2), label, at,
+                            resolution ? reason.substring("Quan tri ket luan tranh chap: ".length()) : null);
                 })
                 .list();
     }
