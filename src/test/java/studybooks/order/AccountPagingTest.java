@@ -90,7 +90,17 @@ class AccountPagingTest {
                 .andExpect(jsonPath("$.meta.unreadCount").value(5));
         mvc.perform(get("/api/v1/me/summary").header("Authorization", token))
                 .andExpect(jsonPath("$.data.completedOrders").value(4))
-                .andExpect(jsonPath("$.data.waitingSales").value(3));
+                .andExpect(jsonPath("$.data.waitingSales").value(3))
+                .andExpect(jsonPath("$.data.awaitingHandover").value(0))
+                .andExpect(jsonPath("$.data.disputed").value(0));
+        db.update("""
+                INSERT INTO listings(seller_id, price_vnd, condition_grade, type, title, status, expires_at)
+                VALUES (?, 50000, 'GOOD', 'SELL', 'Paging expired', 'AVAILABLE',
+                        now() - interval '1 day')
+                """, seller);
+        mvc.perform(get("/api/v1/me/listings?status=EXPIRED&size=5")
+                        .header("Authorization", token))
+                .andExpect(jsonPath("$.meta.total").value(1));
         // Trang vuot cuoi: rong nhung tong dung.
         mvc.perform(get("/api/v1/me/sales?page=9&size=5").header("Authorization", token))
                 .andExpect(jsonPath("$.meta.total").value(7))
