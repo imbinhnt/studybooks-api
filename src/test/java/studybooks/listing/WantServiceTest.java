@@ -224,4 +224,67 @@ class WantServiceTest {
                 "SELECT status FROM listings WHERE id = ?", String.class, listing2);
         assertEquals("AVAILABLE", listing2Status);
     }
+
+    @Test
+    void wantWithSpecificBookAnyBookAndFreeTitle() throws Exception {
+        long seller = account("BookWantSeller");
+        long exact = account("BookWantExact");
+        long any = account("BookWantAny");
+        long free = account("BookWantFree");
+        long bookId = db.queryForObject("""
+                INSERT INTO books(title, author) VALUES ('Sach chuan mon', 'Tac gia')
+                RETURNING id
+                """, Long.class);
+        db.update("INSERT INTO course_books(course_id, book_id) VALUES (?, ?)",
+                courseId(), bookId);
+
+        // Nhu cau dung sach chuan.
+        mvc.perform(post("/api/v1/me/wants").header("Authorization", token(exact))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"universityCode\":\"HCMUE\",\"courseCode\":\"COMP1015\","
+                                + "\"wantedType\":\"ANY\",\"bookId\":" + bookId + "}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.bookId").value(bookId))
+                .andExpect(jsonPath("$.data.bookTitle").value("Sach chuan mon"));
+        // Sach bat ky cua mon.
+        createWant(any, """
+                {"universityCode":"HCMUE","courseCode":"COMP1015","wantedType":"ANY"}
+                """);
+        // Sach ngoai danh muc ghi ten.
+        mvc.perform(post("/api/v1/me/wants").header("Authorization", token(free))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"universityCode":"HCMUE","courseCode":"COMP1015",
+                                 "wantedType":"ANY","bookTitle":"Sach ngoai danh muc"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.bookTitle").value("Sach ngoai danh muc"));
+        // Sach chuan khong thuoc mon bi chan.
+        long otherBook = db.queryForObject("""
+                INSERT INTO books(title) VALUES ('Sach mon khac') RETURNING id
+                """, Long.class);
+        long another = account("BookWantAnother");
+        mvc.perform(post("/api/v1/me/wants").header("Authorization", token(another))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"universityCode\":\"HCMUE\",\"courseCode\":\"COMP1015\","
+                                + "\"wantedType\":\"ANY\",\"bookId\":" + otherBook + "}"))
+                .andExpect(status().isBadRequest());
+
+        // Tin dung sach: thong bao ghi dung sach; tin khac sach cung mon ghi khac sach chuan.
+        long exactListing = listing(seller, 50000, "SELL");
+        db.update("UPDATE listings SET book_id = ? WHERE id = ?", bookId, exactListing);
+        wants.onListingAvailable(exactListing);
+        String msg = db.queryForObject("""
+                SELECT message FROM notifications
+                WHERE recipient_id = ? AND type = 'WANT_MATCH' ORDER BY id DESC LIMIT 1
+                """, String.class, exact);
+        assertTrue(msg.contains("đúng sách"), msg);
+        long otherListing = listing(seller, 50000, "SELL");
+        wants.onListingAvailable(otherListing);
+        msg = db.queryForObject("""
+                SELECT message FROM notifications
+                WHERE recipient_id = ? AND type = 'WANT_MATCH' ORDER BY id DESC LIMIT 1
+                """, String.class, exact);
+        assertTrue(msg.contains("khác sách chuẩn"), msg);
+    }
 }
