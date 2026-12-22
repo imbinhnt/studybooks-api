@@ -16,5 +16,6 @@ public final class OrderDtos {
 
     public record OrderView(Long id, Long listingId, String bookTitle, String listingType,
                             long priceVnd, long topUpVnd, String paymentMethod, String status,
-                            String buyerName, String sellerName, String expiresAt, String createdAt) {}
+                            String buyerName, String sellerName, String expiresAt, String createdAt,
+                            boolean buyerHandoverConfirmed, boolean sellerHandoverConfirmed) {}
 }

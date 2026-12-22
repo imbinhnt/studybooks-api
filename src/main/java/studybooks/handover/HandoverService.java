@@ -4,6 +4,7 @@ import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import studybooks.audit.AuditService;
 import studybooks.auth.User;
 import studybooks.common.ApiException;
 import studybooks.handover.entity.Handover;
@@ -27,13 +28,15 @@ public class HandoverService {
     private final PaymentRepository payments;
     private final OrderRepository orders;
     private final OrderService orderService;
+    private final AuditService audit;
 
     public HandoverService(HandoverRepository handovers, PaymentRepository payments,
-                           OrderRepository orders, OrderService orderService) {
+                           OrderRepository orders, OrderService orderService, AuditService audit) {
         this.handovers = handovers;
         this.payments = payments;
         this.orders = orders;
         this.orderService = orderService;
+        this.audit = audit;
     }
 
     public record HandoverState(Long orderId, boolean requesterConfirmed, boolean sellerConfirmed, String orderStatus) {}
@@ -74,10 +77,20 @@ public class HandoverService {
         }
         Handover handover = handovers.findByOrder(order)
                 .orElseGet(() -> handovers.save(new Handover(order, order.getHandoverPoint())));
+        // Moi phia xac nhan doc lap, ai truoc cung duoc; bam lai khong doi gi.
+        // Don chi COMPLETED khi du hai xac nhan o duoi.
         if (isBuyer) {
-            if (handover.getRequesterConfirmedAt() == null) handover.confirmByRequester();
+            if (handover.getRequesterConfirmedAt() == null) {
+                handover.confirmByRequester();
+                audit.record("ORDER_HANDOVER", orderId, "AWAITING_HANDOVER", "AWAITING_HANDOVER",
+                        user.getId(), "Nguoi mua da xac nhan nhan sach");
+            }
         } else {
-            if (handover.getSellerConfirmedAt() == null) handover.confirmBySeller();
+            if (handover.getSellerConfirmedAt() == null) {
+                handover.confirmBySeller();
+                audit.record("ORDER_HANDOVER", orderId, "AWAITING_HANDOVER", "AWAITING_HANDOVER",
+                        user.getId(), "Nguoi ban da xac nhan giao sach");
+            }
         }
         if (handover.bothConfirmed()) {
             Order completed = orderService.completeFromHandover(orderId, user);

@@ -46,6 +46,7 @@ public class Handover {
 
     public void confirmByRequester() { this.requesterConfirmedAt = Instant.now(); }
     public void confirmBySeller() { this.sellerConfirmedAt = Instant.now(); }
+    public Order getOrder() { return order; }
     public Instant getRequesterConfirmedAt() { return requesterConfirmedAt; }
     public Instant getSellerConfirmedAt() { return sellerConfirmedAt; }
 }
