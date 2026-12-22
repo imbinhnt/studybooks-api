@@ -38,11 +38,13 @@ public class ListingService {
     private final studybooks.catalog.repository.CourseBookRepository courseBooks;
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
     private final AuditService audit;
+    private final WantService wants;
 
     public ListingService(ListingRepository listings, ListingConditionItemRepository conditionItems,
                           ListingCourseRepository listingCourses, BookRepository books, CourseRepository courses,
                           studybooks.catalog.repository.CourseBookRepository courseBooks,
-                          org.springframework.jdbc.core.simple.JdbcClient jdbc, AuditService audit) {
+                          org.springframework.jdbc.core.simple.JdbcClient jdbc, AuditService audit,
+                          WantService wants) {
         this.listings = listings;
         this.conditionItems = conditionItems;
         this.listingCourses = listingCourses;
@@ -51,6 +53,7 @@ public class ListingService {
         this.courseBooks = courseBooks;
         this.jdbc = jdbc;
         this.audit = audit;
+        this.wants = wants;
     }
 
     @Transactional
@@ -122,6 +125,7 @@ public class ListingService {
         Listing saved = listings.save(listing);
         attached.forEach(c -> listingCourses.save(new ListingCourse(saved, c)));
         items.forEach(i -> conditionItems.save(new ListingConditionItem(saved, i.itemCode(), i.valueCode())));
+        if (wants != null) wants.onListingAvailable(saved.getId());
         return saved;
     }
 
@@ -232,6 +236,7 @@ public class ListingService {
         Listing saved = listings.save(listing);
         audit.record("LISTING_RENEWED", id, listing.getStatus(), listing.getStatus(), owner.getId(),
                 "Chủ tin gia hạn tới 30 ngày từ hiện tại, hạn mới " + listing.getExpiresAt());
+        if (wants != null) wants.onListingAvailable(saved.getId());
         return saved;
     }
 

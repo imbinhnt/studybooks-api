@@ -39,17 +39,20 @@ public class OrderService {
     private final PaymentRepository payments;
     private final AuditService audit;
     private final NotificationService notifications;
+    private final studybooks.listing.WantService wants;
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     public OrderService(OrderRepository orders, ListingRepository listings,
                         PaymentRepository payments, AuditService audit, NotificationService notifications,
-                        org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+                        org.springframework.jdbc.core.simple.JdbcClient jdbc,
+                        studybooks.listing.WantService wants) {
         this.orders = orders;
         this.listings = listings;
         this.payments = payments;
         this.audit = audit;
         this.notifications = notifications;
         this.jdbc = jdbc;
+        this.wants = wants;
     }
 
     @Transactional
@@ -256,6 +259,7 @@ public class OrderService {
         String done = "Giao dịch cho tin “" + order.getListing().getTitle() + "” đã hoàn tất";
         notifications.notify(order.getBuyer().getId(), "ORDER_COMPLETED", order, done);
         notifications.notify(order.getSeller().getId(), "ORDER_COMPLETED", order, done);
+        wants.onOrderCompleted(orderId);
         return order;
     }
 
