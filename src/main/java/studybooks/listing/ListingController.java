@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import studybooks.auth.User;
 import studybooks.auth.UserRepository;
+import studybooks.auth.EmailVerificationService;
 import studybooks.catalog.entity.Book;
 import studybooks.catalog.entity.Course;
 import studybooks.catalog.repository.CourseBookRepository;
@@ -32,13 +33,16 @@ public class ListingController {
     private final UserRepository users;
     private final CourseRepository courses;
     private final CourseBookRepository courseBooks;
+    private final EmailVerificationService emailVerificationService;
 
     public ListingController(ListingService listingService, UserRepository users,
-                             CourseRepository courses, CourseBookRepository courseBooks) {
+                             CourseRepository courses, CourseBookRepository courseBooks,
+                             EmailVerificationService emailVerificationService) {
         this.listingService = listingService;
         this.users = users;
         this.courses = courses;
         this.courseBooks = courseBooks;
+        this.emailVerificationService = emailVerificationService;
     }
 
 
@@ -47,6 +51,7 @@ public class ListingController {
     public ResponseEntity<Map<String, Object>> create(Authentication authentication,
                                                       @Valid @RequestBody CreateListingRequest req) {
         User seller = currentUser(authentication);
+        emailVerificationService.requireVerified(seller);
         List<ConditionItem> items = req.conditionItems().stream()
                 .map(i -> new ConditionItem(i.itemCode(), i.valueCode())).toList();
         Listing listing = listingService.create(seller, req, items);

@@ -52,4 +52,5 @@ public class User {
     public University getUniversity() { return university; }
     public boolean isEmailVerified() { return emailVerified; }
     public String getRole() { return role; }
+    public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
 }

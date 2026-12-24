@@ -19,14 +19,17 @@ public class AuthService {
     private final UniversityRepository universities;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final EmailVerificationService emailVerificationService;
 
     public AuthService(UserRepository users, RefreshTokenRepository refreshTokens,
-                       UniversityRepository universities, PasswordEncoder passwordEncoder, JwtService jwtService) {
+                       UniversityRepository universities, PasswordEncoder passwordEncoder, JwtService jwtService,
+                       EmailVerificationService emailVerificationService) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.universities = universities;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     public record AuthResult(String accessToken, String refreshToken, User user) {}
@@ -40,13 +43,13 @@ public class AuthService {
         University university = matchUniversity(normalized);
         if (university == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "EMAIL_DOMAIN_NOT_ALLOWED",
-                    "Chỉ đăng ký bằng email trường. Hãy dùng hộp thư sinh viên của trường bạn.");
+                    "Chỉ chấp nhận email sinh viên có đuôi @student.hcmue.edu.vn.");
         }
-        // Ten mien khop khong phai xac minh hop thu (D6): emailVerified chi bat sau khi
-        // nguoi dung xac nhan qua lien ket gui vao hop thu that.
+        // Ten mien khop khong phai xac minh hop thu; emailVerified chi bat sau OTP.
         User user = new User(normalized, passwordEncoder.encode(password), displayName.trim(),
                 university, false);
         users.save(user);
+        emailVerificationService.issueForRegistration(user);
         return issueTokens(user);
     }
 
@@ -86,10 +89,14 @@ public class AuthService {
 
     private University matchUniversity(String email) {
         String domain = email.substring(email.indexOf('@') + 1);
+        if (!domain.equals("student.hcmue.edu.vn")) {
+            return null;
+        }
         return universities.findAll().stream()
+                .filter(u -> "HCMUE".equals(u.getCode()))
                 .filter(u -> Arrays.stream(u.getEmailDomains().split(","))
                         .map(String::trim)
-                        .anyMatch(d -> domain.equals(d) || domain.endsWith("." + d)))
+                        .anyMatch(domain::equals))
                 .findFirst()
                 .orElse(null);
     }

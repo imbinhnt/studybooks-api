@@ -1,3 +1,0 @@
-app:
-  jwt:
-    secret: ${JWT_SECRET:studybooks-test-only-secret-change-before-production-0123456789}

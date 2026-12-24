@@ -13,17 +13,29 @@ import java.util.Date;
 import java.util.HexFormat;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class JwtService {
 
+    private static final Logger log = LoggerFactory.getLogger(JwtService.class);
     private final SecretKey key;
     private final SecureRandom random = new SecureRandom();
 
-    public JwtService(@Value("${app.jwt.secret:}") String secret) {
+    public JwtService(@Value("${app.jwt.secret:}") String secret, Environment environment) {
         if (secret == null || secret.isBlank()) {
-            throw new IllegalStateException("JWT signing secret is required; configure JWT_SECRET");
+            if (!environment.acceptsProfiles(Profiles.of("dev", "test"))) {
+                throw new IllegalStateException("JWT signing secret is required; configure JWT_SECRET");
+            }
+            byte[] ephemeralSecret = new byte[32];
+            random.nextBytes(ephemeralSecret);
+            this.key = Keys.hmacShaKeyFor(ephemeralSecret);
+            log.warn("JWT_SECRET is unset; using an ephemeral key for the dev/test profile");
+            return;
         }
         byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (secretBytes.length < 32) {

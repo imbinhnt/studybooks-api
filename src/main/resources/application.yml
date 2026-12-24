@@ -7,6 +7,21 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:studybooks}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:studybooks}
+  mail:
+    host: ${SMTP_HOST:smtp.office365.com}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:your-account@student.hcmue.edu.vn}
+    password: ${SMTP_PASS:your-app-password-here}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
   jpa:
     hibernate:
       ddl-auto: validate
@@ -24,6 +39,10 @@ app:
   security:
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  mail:
+    from: ${MAIL_FROM:your-account@student.hcmue.edu.vn}
+    frontend-url: ${APP_FRONTEND_URL:http://localhost:3000}
+    log-otp-enabled: ${APP_MAIL_LOG_OTP:false}
 
 management:
   endpoints:

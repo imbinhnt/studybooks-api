@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import studybooks.auth.User;
 import studybooks.auth.UserRepository;
+import studybooks.auth.EmailVerificationService;
 import studybooks.common.ApiException;
 import studybooks.order.dto.OrderDtos.AcceptOrderRequest;
 import studybooks.order.dto.OrderDtos.CreateOrderRequest;
@@ -28,17 +29,22 @@ public class OrderController {
 
     private final OrderService orderService;
     private final UserRepository users;
+    private final EmailVerificationService emailVerificationService;
 
-    public OrderController(OrderService orderService, UserRepository users) {
+    public OrderController(OrderService orderService, UserRepository users,
+                           EmailVerificationService emailVerificationService) {
         this.orderService = orderService;
         this.users = users;
+        this.emailVerificationService = emailVerificationService;
     }
 
     @PostMapping("/orders")
     public ResponseEntity<Map<String, Object>> create(Authentication authentication,
                                                       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                                       @Valid @RequestBody CreateOrderRequest req) {
-        Order order = orderService.create(currentUser(authentication), req.listingId(), req.paymentMethod(),
+        User buyer = currentUser(authentication);
+        emailVerificationService.requireVerified(buyer);
+        Order order = orderService.create(buyer, req.listingId(), req.paymentMethod(),
                 req.offeredListingId(), req.topUpVnd() != null ? req.topUpVnd() : 0, idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", view(order)));
     }

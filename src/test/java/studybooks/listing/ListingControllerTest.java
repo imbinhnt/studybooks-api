@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import studybooks.TestcontainersConfig;
+import studybooks.auth.AuthTestSupport;
+import studybooks.auth.EmailService;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -26,15 +28,11 @@ class ListingControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private EmailService emailService;
+
     private String registerAndToken(String email) throws Exception {
-        String body = """
-                {"email":"%s","password":"matkhau123","displayName":"Người Bán Thử"}
-                """.formatted(email);
-        String response = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(response).path("data").path("accessToken").asText();
+        return AuthTestSupport.registerAndVerify(mockMvc, objectMapper, emailService, email);
     }
 
     private long firstBookIdOfComp1015() throws Exception {
@@ -67,6 +65,18 @@ class ListingControllerTest {
     }
 
     @Test
+    void unverifiedUserCannotCreateListing() throws Exception {
+        long bookId = firstBookIdOfComp1015();
+        var user = AuthTestSupport.registerUnverified(mockMvc, objectMapper, emailService,
+                "unverified-listing@student.hcmue.edu.vn");
+        mockMvc.perform(post("/api/v1/listings")
+                        .header("Authorization", "Bearer " + user.path("accessToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON).content(listingBody(bookId, 150000, true)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("EMAIL_NOT_VERIFIED"));
+    }
+
+    @Test
     void sellerCreatesListingAndSeesIt() throws Exception {
         String token = registerAndToken("ban01@student.hcmue.edu.vn");
         long bookId = firstBookIdOfComp1015();
@@ -80,7 +90,7 @@ class ListingControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
         mockMvc.perform(get("/api/v1/courses/COMP1015/listings"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].sellerEmailVerified").value(false));
+                .andExpect(jsonPath("$.data[0].sellerEmailVerified").value(true));
     }
 
     @Test

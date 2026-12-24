@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import studybooks.TestcontainersConfig;
+import studybooks.auth.AuthTestSupport;
+import studybooks.auth.EmailService;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -26,14 +28,11 @@ class HandoverControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private EmailService emailService;
+
     private String register(String email) throws Exception {
-        String body = """
-                {"email":"%s","password":"matkhau123","displayName":"Người Dùng"}
-                """.formatted(email);
-        String response = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(response).path("data").path("accessToken").asText();
+        return AuthTestSupport.registerAndVerify(mockMvc, objectMapper, emailService, email);
     }
 
     private long confirmedOrder(String seller, String buyer) throws Exception {

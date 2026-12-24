@@ -2,6 +2,8 @@ package studybooks.auth;
 
 import jakarta.validation.Valid;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -14,19 +16,26 @@ import studybooks.auth.dto.AuthDtos.AuthView;
 import studybooks.auth.dto.AuthDtos.LoginRequest;
 import studybooks.auth.dto.AuthDtos.RefreshRequest;
 import studybooks.auth.dto.AuthDtos.RegisterRequest;
+import studybooks.auth.dto.AuthDtos.ResendVerificationRequest;
 import studybooks.auth.dto.AuthDtos.UserView;
+import studybooks.auth.dto.AuthDtos.VerifyEmailRequest;
 import studybooks.common.ApiException;
 
 @RestController
 @RequestMapping("/api/v1")
 public class AuthController {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
+
     private final AuthService authService;
     private final UserRepository users;
+    private final EmailVerificationService emailVerificationService;
 
-    public AuthController(AuthService authService, UserRepository users) {
+    public AuthController(AuthService authService, UserRepository users,
+                          EmailVerificationService emailVerificationService) {
         this.authService = authService;
         this.users = users;
+        this.emailVerificationService = emailVerificationService;
     }
 
 
@@ -53,7 +62,30 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/me")
+    @PostMapping("/auth/verify-email")
+    public ResponseEntity<Void> verifyEmail(@Valid @RequestBody VerifyEmailRequest req) {
+        emailVerificationService.verify(req.email(), req.otp());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/auth/resend-verification")
+    public ResponseEntity<?> resendVerification(Authentication authentication,
+                                                @Valid @RequestBody ResendVerificationRequest req) {
+        if (authentication != null && authentication.getPrincipal() instanceof Long userId) {
+            emailVerificationService.resend(userId, req.email());
+            return ResponseEntity.noContent().build();
+        }
+        try {
+            emailVerificationService.resendIfEligible(req.email());
+        } catch (EmailDeliveryException exception) {
+            log.error("Anonymous email verification resend delivery failed", exception);
+        }
+        return ResponseEntity.accepted()
+                .body(Map.of("data", Map.of("message",
+                        "Nếu email có tài khoản chưa xác minh và đủ điều kiện, mã OTP sẽ được gửi.")));
+    }
+
+    @GetMapping({"/me", "/auth/me"})
     public Map<String, Object> me(Authentication authentication) {
         Long userId = (Long) authentication.getPrincipal();
         User user = users.findById(userId)

@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import studybooks.TestcontainersConfig;
+import studybooks.auth.AuthTestSupport;
+import studybooks.auth.EmailService;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -26,14 +28,11 @@ class SearchControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private EmailService emailService;
+
     private void createListing(String email, String courseCode, long price) throws Exception {
-        String register = """
-                {"email":"%s","password":"matkhau123","displayName":"Người Bán"}
-                """.formatted(email);
-        String auth = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON).content(register))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String token = objectMapper.readTree(auth).path("data").path("accessToken").asText();
+        String token = AuthTestSupport.registerAndVerify(mockMvc, objectMapper, emailService, email);
         String books = mockMvc.perform(get("/api/v1/courses/" + courseCode + "/books"))
                 .andReturn().getResponse().getContentAsString();
         long bookId = objectMapper.readTree(books).path("data").get(0).path("id").asLong();

@@ -18,6 +18,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import studybooks.TestcontainersConfig;
+import studybooks.auth.AuthTestSupport;
+import studybooks.auth.EmailService;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -30,14 +32,11 @@ class OrderControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private EmailService emailService;
+
     private String register(String email) throws Exception {
-        String body = """
-                {"email":"%s","password":"matkhau123","displayName":"Người Dùng"}
-                """.formatted(email);
-        String response = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(response).path("data").path("accessToken").asText();
+        return AuthTestSupport.registerAndVerify(mockMvc, objectMapper, emailService, email);
     }
 
     private long createListing(String sellerToken) throws Exception {
@@ -53,6 +52,20 @@ class OrderControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return objectMapper.readTree(response).path("data").path("id").asLong();
+    }
+
+    @Test
+    void unverifiedUserCannotCreateOrder() throws Exception {
+        String seller = register("verified-order-seller@student.hcmue.edu.vn");
+        long listingId = createListing(seller);
+        var buyer = AuthTestSupport.registerUnverified(mockMvc, objectMapper, emailService,
+                "unverified-order-buyer@student.hcmue.edu.vn");
+        mockMvc.perform(post("/api/v1/orders")
+                        .header("Authorization", "Bearer " + buyer.path("accessToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + listingId + ",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("EMAIL_NOT_VERIFIED"));
     }
 
     @Test
